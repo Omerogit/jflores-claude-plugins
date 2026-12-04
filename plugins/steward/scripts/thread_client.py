@@ -56,7 +56,7 @@ FLUSH_TIMEOUT = 45
 TAG_RE = re.compile(r"^\(On the laptop, [^)]*?session ([0-9a-f]{8})\) ?")
 NOT_HIS = re.compile(r"^\s*<")              # a tool-generated prompt (e.g. a slash command's own echo), not a person's
 
-PLUGIN_VERSION = "1.1.23"    # = .claude-plugin/plugin.json (a test holds them together): the door's poll record reads it
+PLUGIN_VERSION = "1.1.24"    # = .claude-plugin/plugin.json (a test holds them together): the door's poll record reads it
 UA = "steward-plugin/" + PLUGIN_VERSION   # sent on every door call, so the server can tell which copy is polling (1.1.22 sent urllib's default)
 
 HTTP = None                  # fn(method, url, token, body, timeout) -> (status, dict); a test hands in its own

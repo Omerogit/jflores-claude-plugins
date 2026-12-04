@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""steward 1.1.23: every call to the steward's door names the plugin copy making it (User-Agent: steward-plugin/<version>).
+"""steward 1.1.24: every call to the steward's door names the plugin copy making it (User-Agent: steward-plugin/<version>).
 
 The door keeps a record of each laptop poll (steward-runner-poll-1124) and could not say which plugin was polling, because
 1.1.22 sent urllib's default. Offline: a stub on 127.0.0.1 that records the header. MUST FAIL on 1.1.22.
