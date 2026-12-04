@@ -95,15 +95,17 @@ try:
 
     # 3. a laptop that obeys: the room hears the words and the read-back match
     r = go("m1", JOB + "\nOBEY")
-    check("03 a faithful send is reported as sent as given, with the words and the read-back", "matches the exact text character for character" in r
-          and WORDS in r and "What the page showed" in r and "NOT CONFIRMED" not in r, r)
+    check("03 a faithful send is reported as sent as given, with the words and the read-back", "EXACT TEXT MATCHES" in r and "character for character" in r
+          and WORDS in r and "What the session read back" in r and "What the page showed" not in r and "NOT CONFIRMED" not in r, r)
 
     # 4. THE 12-01 FAILURE: the laptop rewords and says it sent. MUST FAIL ON TODAY'S RUNNER (it reports a plain "done").
     r = go("m2", JOB + "\nREWORD")
     check("04 a reworded send is reported NOT CONFIRMED, with what was meant to go and what the page showed",
-          "EXACT TEXT NOT CONFIRMED" in r and WORDS in r and "expressway frontage road" in r and "character for character" not in r, r)
+          "EXACT TEXT NOT CONFIRMED" in r and "is different from the exact text" in r and "possibly different" not in r
+          and WORDS in r and "expressway frontage road" in r and "What the session read back" in r and "character for character" not in r, r)
     r = go("m3", JOB + "\nSILENT")
-    check("04 a send with no read-back at all is NOT CONFIRMED too", "EXACT TEXT NOT CONFIRMED" in r and WORDS in r, r)
+    check("04 a send with no read-back at all is NOT CONFIRMED too, and says there was none", "EXACT TEXT NOT CONFIRMED" in r
+          and "gave no read-back" in r and "possibly different" in r and WORDS in r, r)
 
     # 5. a send that would alter the text: STOPPED, and it says so; nothing is called sent
     r = go("m4", JOB + "\nLIMIT")
@@ -123,12 +125,12 @@ try:
         check("07 two blocks, or a close line before the open line, is an error: %r" % j[:20], need and RN.parse_exact(j)[1], "")
     r = go("eecho", JOB + "\nECHO")
     check("07 a session that echoes the template first and the real read-back last is judged on the last",
-          "character for character" in r, r)
+          "EXACT TEXT MATCHES" in r, r)
     r = go("eecho2", JOB + "\nECHOBAD")
     check("07 ...and a wrong one last is NOT CONFIRMED (the first never counts)", "EXACT TEXT NOT CONFIRMED" in r, r)
     r = go("elong", JOB + "\nLONG")
     check("07 a read-back followed by more than OUT_MAX of chatter is still judged on the whole answer",
-          "character for character" in r, r)
+          "EXACT TEXT MATCHES" in r, r)
 
     # 8. a job ended by the timeout, or by STOP, is never a plain 'done' and never quiet
     RN.JOB_TIMEOUT = 2
@@ -145,6 +147,16 @@ try:
     r = told[-1] if told else ""
     check("08 a job ended by a STOP says EXACT TEXT NOT CONFIRMED, it may have sent, with the words",
           "ended by a STOP" in r and "EXACT TEXT NOT CONFIRMED" in r and "may have sent" in r and WORDS in r, r)
+    # 9. Bez r2: ended after a read-back never contradicts itself
+    shutil.rmtree(RN.RD, ignore_errors=True)
+    del told[:]
+    RN.save(os.path.join(RN.JOBS, "eend.done.json"), {"mid": "eend", "job_ts": 1.0, "secs": 5, "rc": -15, "out": "", "exact": "sent",
+                                                      "sent": WORDS, "want": WORDS})
+    RN.report({"steward": "omar-samuel", "person": "omar"}, {"stopped": ["eend"]})
+    r = told[-1] if told else ""
+    check("09 ended after a read-back: NOT CONFIRMED, may have sent, read-back shown, never 'before it could show'",
+          "EXACT TEXT NOT CONFIRMED" in r and "may have sent" in r and "Its read-back is below" in r
+          and "before it could show" not in r and "What the session read back" in r and "MATCHES" not in r, r)
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 

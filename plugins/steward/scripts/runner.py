@@ -577,19 +577,25 @@ def report(c, st):
             v = d.get("exact")
             ended = bool(d.get("timeout")) or mid in (st.get("stopped") or [])
             if v == "sent" and not ended:
-                head += "\nEXACT TEXT: the session's read-back matches the exact text character for character."
+                head += "\nEXACT TEXT MATCHES: the session's read-back is the exact text, character for character."
+            elif ended and d.get("sent") is not None:    # cut off, but it did give a read-back: say so, never "before it could show"
+                head += ("\nEXACT TEXT NOT CONFIRMED: the job was ended, so it may have sent. Its read-back is below. "
+                         "Check it by hand before anyone says it went or did not. The words it was to send:")
             elif ended:                          # cut off while it may have been mid-send: never read as fine
                 head += ("\nEXACT TEXT NOT CONFIRMED: the job was ended before it could show what it sent, so it may "
                          "have sent. Check it by hand before anyone says it went or did not. The words it was to send:")
             elif v == "stopped":
                 head += "\nEXACT TEXT: STOPPED, nothing was sent. The words it was to send:"
-            else:
-                head += ("\nEXACT TEXT NOT CONFIRMED: this job cannot show that the words went out as given. Treat the "
-                         "send as possibly different and check it by hand before anyone says it went. The words it was "
-                         "to send:")
+            elif d.get("sent") is not None:      # a read-back that is known to differ
+                head += ("\nEXACT TEXT NOT CONFIRMED: the session's read-back is different from the exact text. Treat the "
+                         "send as different and check it by hand before anyone says it went. The words it was to send:")
+            else:                                # no read-back at all: nothing to compare
+                head += ("\nEXACT TEXT NOT CONFIRMED: this job gave no read-back, so it cannot show that the words went "
+                         "out as given. Treat the send as possibly different and check it by hand before anyone says it "
+                         "went. The words it was to send:")
             blocks = "%s\n%s\n%s" % (EX_OPEN, d["want"], EX_CLOSE)         # first, so the room's length cut never takes them
             if (v != "stopped" or ended) and d.get("sent") is not None:
-                blocks += "\nWhat the page showed:\n%s\n%s\n%s" % (SENT_OPEN, d["sent"], SENT_CLOSE)
+                blocks += "\nWhat the session read back:\n%s\n%s\n%s" % (SENT_OPEN, d["sent"], SENT_CLOSE)
             body = blocks + ("\n\nIts own answer:\n" + body if body else "")
         if tell(c, "runner-%s" % mid, head + ("\n\n" + body if body else "")):
             os.replace(path, path[:-len(".done.json")] + ".told.json")
