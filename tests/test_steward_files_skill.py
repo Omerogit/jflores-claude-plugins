@@ -9,6 +9,8 @@ REFOCUS_HOME/door.json. Offline; nothing touches the real door, Drive or this ma
     python tests/test_steward_files_skill.py
 Not covered, and said so: the live door and the real WORK FILES folder (that read-back is run by the builder after the ship).
 """
+import base64
+import hashlib
 import json
 import os
 import re
@@ -24,6 +26,7 @@ SK = os.path.join(ST, "skills", "files")
 WF = os.path.join(SK, "scripts", "workfiles.py")
 fails = []
 SEEN = []
+GETNAME = ["keep.txt"]
 
 
 def check(name, cond, detail=""):
@@ -38,6 +41,16 @@ class Stub(BaseHTTPRequestHandler):
 
     def _go(self):
         SEEN.append((self.command, self.path, self.headers.get("Authorization")))
+        if self.path.startswith("/v1/files/get"):
+            d = b"NEW"
+            body = json.dumps({"name": GETNAME[0], "content_b64": base64.b64encode(d).decode(),
+                               "md5": hashlib.md5(d).hexdigest()}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         body = json.dumps({"path": "Quotes", "files": [{"name": "q1.xlsx", "folder": False, "size": 12, "id": "FILE1"},
                                                        {"name": "Old", "folder": True, "id": "DIR1"}]}).encode()
         self.send_response(200)
@@ -183,6 +196,30 @@ if __name__ == "__main__":
                   open(door, "rb").read() == open(WF, "rb").read())
         else:
             print("SKIP door copy check (no brain_door beside the repo)")
+        # 1.1.27 (Shallum's hold): get never replaces a local file unasked and never writes outside the folder.
+        gd = tempfile.mkdtemp(prefix="wf_get_")
+        def rung(args, cwd):
+            env = dict(os.environ, REFOCUS_HOME=home)
+            return subprocess.run([sys.executable, "-I", WF] + args, capture_output=True, text=True, env=env, cwd=cwd, timeout=60)
+        open(os.path.join(gd, "keep.txt"), "w").write("MINE")
+        g1 = rung(["get", "ID1"], gd)
+        check("get refuses to overwrite an existing local file", "REFUSED" in g1.stdout and g1.returncode == 1
+              and open(os.path.join(gd, "keep.txt")).read() == "MINE", (g1.returncode, g1.stdout, g1.stderr))
+        g2 = rung(["get", "ID1", "--replace"], gd)
+        check("get --replace overwrites on request", g2.returncode == 0 and open(os.path.join(gd, "keep.txt")).read() == "NEW",
+              (g2.returncode, g2.stdout, g2.stderr))
+        sub = os.path.join(gd, "sub")
+        os.makedirs(sub)
+        GETNAME[0] = "../x.txt"
+        g3 = rung(["get", "ID2"], sub)
+        check("get keeps a '../' server name inside the current folder",
+              not os.path.exists(os.path.join(gd, "x.txt")) and os.path.exists(os.path.join(sub, "x.txt")),
+              (g3.stdout, g3.stderr, os.listdir(gd), os.listdir(sub)))
+        GETNAME[0] = "..\\y.txt"
+        g4 = rung(["get", "ID3"], sub)
+        check("get keeps a backslash '..' name inside the current folder",
+              not os.path.exists(os.path.join(gd, "y.txt")) and os.path.exists(os.path.join(sub, "y.txt")),
+              (g4.stdout, g4.stderr, os.listdir(gd), os.listdir(sub)))
         srv.shutdown()
     print("ALL PASS" if not fails else "FAILED: %s" % fails)
     sys.exit(1 if fails else 0)

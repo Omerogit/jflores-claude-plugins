@@ -132,7 +132,10 @@ def main(a):
     if cmd == "get" and len(a) >= 2:
         r = call("GET", "/v1/files/get?" + urllib.parse.urlencode({"id": a[1]}))
         data = base64.b64decode(r["content_b64"])
-        out = a[2] if len(a) > 2 else r["name"]
+        out = a[2] if len(a) > 2 and not a[2].startswith("--") else os.path.basename(str(r["name"]).replace("\\", "/")) or "download"
+        if os.path.exists(out) and "--replace" not in a:
+            print("REFUSED %s already exists here; nothing was written. Pass another OUT name or --replace." % out)
+            return 1
         with open(out, "wb") as f:
             f.write(data)
         print("GOT %s (%d bytes, md5 %s)" % (out, len(data), "ok" if hashlib.md5(data).hexdigest() == r["md5"] else "MISMATCH"))
