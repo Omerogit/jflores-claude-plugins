@@ -62,6 +62,10 @@ the task needs and never all of OneDrive, it skips files that live only in the c
 download is and checks free space first, and it clears its own temp files. To turn it off, create an empty file named
 `STOP` in `.claude\steward\runner` in your user folder.
 
+**Your work files go to the company Drive (1.1.26).** The `files` skill saves, lists and fetches your work documents
+(quotes, reports, spreadsheets) in your own WORK FILES folder in the company Drive (once Monday has set one up for you) instead of a personal OneDrive or the
+desktop. It uses the key your setup already saved, reaches your folder and nothing else, and never deletes anything.
+
 **Two sides.** What you share about yourself stays on a private side: no person at the company reads it, Omero
 included. What your steward learns about the work is shared, so everyone's builds get better. Your words in the
 interview are recorded by the plugin's own code, exactly as you type them, on your private side.
