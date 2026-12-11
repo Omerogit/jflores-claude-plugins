@@ -89,7 +89,7 @@ with open(os.path.join(ST, ".claude-plugin", "plugin.json")) as f:
     v = json.load(f)["version"]
 sys.path.insert(0, os.path.join(ST, "scripts"))
 import thread_client as TCreal  # noqa: E402
-check("version 1.1.29 in plugin.json and thread_client", v == "1.1.29" == TCreal.PLUGIN_VERSION, (v, TCreal.PLUGIN_VERSION))
+check("plugin.json and thread_client name the same version (1.1.29 or later)", v == TCreal.PLUGIN_VERSION and tuple(map(int, v.split("."))) >= (1, 1, 29), (v, TCreal.PLUGIN_VERSION))   # 1.1.30: no longer pinned to one number, so a version bump does not turn it red
 with open(os.path.join(ST, "skills", "start", "SKILL.md")) as f:
     check("start skill runs parity once the steward lands", "/steward:parity" in f.read())
 

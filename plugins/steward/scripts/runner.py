@@ -100,6 +100,54 @@ EXACT_RULES = (
     + SENT_OPEN + "\n<the sent text, copied from the page>\n" + SENT_CLOSE + "\n"
     "Only the block's own lines, between its two marker lines, are the text; the marker lines are never sent.")
 
+# 1.1.30 (pool-laptop-job-browser): a job that needs the person's Chrome says so, in two lines of its own that the
+# seat writes: `BROWSER JOB`, and `BROWSER PAGE: https://...` (the one page). Only such a job is started with the Chrome
+# extension (`--chrome`) and the extension's own tools; every other job starts exactly as before. It starts only when
+# Chrome is open AND the Claude extension is connected (its native host, a `claude` process Chrome started, is
+# running); otherwise it answers "did NOT run: no browser" up front instead of failing halfway.
+BROWSER_LINE = re.compile(r"(?m)^BROWSER JOB[ \t]*$")
+PAGE_LINE = re.compile(r"(?m)^BROWSER PAGE: (https://[A-Za-z0-9.-]+(?:/[A-Za-z0-9._~%/?=&+-]*)?)[ \t]*$")
+BROWSER_TOOLS = "mcp__claude-in-chrome__*"
+NO_BROWSER = ("did NOT run: no browser. Chrome is not open on this laptop, or the Claude extension in it is not "
+              "connected. Nothing was opened or typed.")
+BROWSER_RULES = (
+    "\n\nThis is a BROWSER job. Use the person's Chrome (the Claude extension) and open ONLY this page: {page}\n"
+    "Do not open any other address, follow a link off this page, sign in, change a setting or fill a field, except "
+    "to type the EXACT TEXT block when the job has one. If the page asks you to sign in, or is not the page the job "
+    "names, stop and begin your answer with the word STOPPED: then what you saw. Close any tab you opened.")
+
+
+def needs_browser(job):
+    """True when the job says BROWSER JOB on a line of its own."""
+    return bool(BROWSER_LINE.search((job or "").replace("\r\n", "\n")))
+
+
+def browser_page(job):
+    """(page url or None, error or None). A browser job names exactly one https page."""
+    t = (job or "").replace("\r\n", "\n")
+    pages = PAGE_LINE.findall(t)
+    if len(pages) != 1 or len(re.findall(r"(?m)^BROWSER PAGE:", t)) != 1:
+        return None, "a browser job names exactly one page (one line `BROWSER PAGE: https://...`); nothing was opened"
+    return pages[0], None
+
+
+def browser_ready(table):
+    """True when Chrome is open and the Claude extension is connected: a `claude` process that Chrome started (its
+    native host), up to three steps below a chrome process. The table is procs(): {pid: (ppid, name, created)}."""
+    for pid, (ppid, name, _c) in table.items():
+        if base(name) != "claude":
+            continue
+        cur = ppid
+        for _ in range(3):
+            q = table.get(cur)
+            if not q:
+                break
+            if base(q[1]) == "chrome":
+                return True
+            cur = q[0]
+    return False
+
+
 POPEN = None                        # tests hand in their own launcher (fn(args, **kw) -> Popen)
 
 
@@ -628,7 +676,10 @@ def find_claude():
 
 def preamble(c, job):
     p = RULES.format(steward=TC._steward_name(c), person=c["person"].split("-")[0].capitalize(), job=job)
-    return p + (EXACT_RULES if parse_exact(job)[0] is not None else "")
+    p += (EXACT_RULES if parse_exact(job)[0] is not None else "")
+    if needs_browser(job):
+        p += BROWSER_RULES.format(page=browser_page(job)[0])
+    return p
 
 
 def run(mid):
@@ -644,6 +695,17 @@ def run(mid):
         res["error"] = bad
         save(done, res)
         return
+    browser = needs_browser(j.get("job"))
+    if browser:
+        page, bad = browser_page(j.get("job"))
+        if bad:
+            res["error"] = bad
+            save(done, res)
+            return
+        if not browser_ready(procs()):
+            res["error"] = NO_BROWSER
+            save(done, res)
+            return
     claude = find_claude()
     if not claude:
         res["error"] = "Claude Code was not found on this laptop"
@@ -651,7 +713,9 @@ def run(mid):
         return
     env = dict(os.environ, STEWARD_THREAD="off", STEWARD_MIRROR="off", STEWARD_RUNNER_JOB=mid)
     args = [claude, "-p", "--output-format", "text", "--max-turns", str(MAX_TURNS),
-            "--permission-mode", "acceptEdits", "--allowedTools", TOOLS]
+            "--permission-mode", "acceptEdits", "--allowedTools", TOOLS + ("," + BROWSER_TOOLS if browser else "")]
+    if browser:
+        args.append("--chrome")
     kw = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=os.path.expanduser("~"),
               env=env)
     if os.name == "nt":
