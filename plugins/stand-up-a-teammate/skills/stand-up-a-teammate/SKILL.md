@@ -55,16 +55,25 @@ is for a person's own Claude Code.
 1. **Take down what the person said, word for word.** What the teammate should do, for whom, and why, in their
    words. Don't polish it and don't fill gaps. Titus asks for what's missing. If they gave a name, keep it as a
    proposal. If they said very little, that's fine: one sentence is enough to begin.
-2. **Show them in two or three lines what you're about to send**, then write it to a file (a temp file is fine) and
-   run:
+2. **If it will work beside the person on this computer (a Faithful Steward, or any teammate with a laptop body),
+   list what it will reach here, names only, before anything is sent**: mail accounts, calendars, job boards, cloud
+   folders, browser sign-ins, texting or voice, banks. Add the list to the same words file under "Uses on this
+   computer:". Never a password, key, address or account number, only the name of the thing. Titus checks each one
+   against what its server seat can reach and, before the welcome, gives every gap a build or a named person-step (a
+   sign-in, a keydrop), so the work of making its two benches reach the same things starts on day one (Omero,
+   2026-12-10: "a seamless transaction between their bench on their laptop and the office that resides on the
+   server"). That is follow-up assigned, not access proven: each account is read back on the server separately. Once
+   the steward lands, its own `/steward:parity` reports the finished list.
+3. **Show them in two or three lines what you're about to send**, the words and the names list together, then write
+   it to a file (a temp file is fine) and run, once:
 
        standup.py begin --words-file <file> [--name "<name>"]
 
    `standup.py` is `scripts/standup.py` in this skill's base directory. Run it with `python3` (on Windows `python` or
-   `py -3`).
-3. It prints **STAND-UP STARTED ... VERIFY PASS**. Tell the person Titus has it, and that his questions will come
+   `py -3`). It sends the file as it is at that moment; anything added to the file afterwards is not sent.
+4. It prints **STAND-UP STARTED ... VERIFY PASS**. Tell the person Titus has it, and that his questions will come
    back here. They show on their next message, or run `standup.py replies`.
-4. **When Titus asks, help the person answer in their own words**, then send the answer back with the share skill
+5. **When Titus asks, help the person answer in their own words**, then send the answer back with the share skill
    (`share.py send`), or with `standup.py begin` again if the share skill is not here. Titus forms the teammate, the
    founder ratifies it, Barnabas welcomes it, and its seat and work go on the server. None of that is done here.
 
@@ -76,6 +85,10 @@ a script or a scheduled job, bring it home:
 1. Find its pieces: its instructions or persona (a `CLAUDE.md`, and the project's `.claude/` folder with its agents
    and commands), its voice, its code, and any scheduled job (crontab, launchd, Task Scheduler) that does its work.
    List them for the person.
+   Also list, names only, every account and tool it reaches here (connectors, mail, calendars, job boards, cloud
+   folders, browser sign-ins, texting, banks) and put them in the words file under "Uses on this computer:". Never a
+   value. Before it is welcomed home, Titus gives each gap a build or a named person-step (a sign-in, a keydrop);
+   working access is read back on the server separately.
 2. Run `standup.py preview --attach <files or folders>` and read what would be sent and what would be left out (data,
    binaries, `.env` files, version control, installed packages, anything over the size limits). Every folder left
    out is named with why.
@@ -89,8 +102,11 @@ a script or a scheduled job, bring it home:
    The words file says, in the person's words, what the teammate does and anything they want kept about it.
 5. It prints **... IS COMING HOME ... VERIFY PASS** and where the files are kept on the server. Tell the person
    Titus will make it whole there.
-6. **Leave any scheduled job running until Titus says its seat has taken the work over.** Then turn it off here and
-   say so. Two copies of the same job running is how double posts and double texts happen.
+6. **Leave any scheduled job running until Titus confirms that the server has taken over that job and has freshly
+   read back the accounts and tools that job needs.** Then turn it off here and say so. The parity gate only checks
+   that every gap has a build or a named person-step; passing it is not the signal to stop the laptop job. Two copies
+   of the same job running is how double posts and double texts happen, so the cutover is done with Titus, one job at
+   a time.
 
 ## If it can't start
 

@@ -62,6 +62,8 @@ the task needs and never all of OneDrive, it skips files that live only in the c
 download is and checks free space first, and it clears its own temp files. To turn it off, create an empty file named
 `STOP` in `.claude\steward\runner` in your user folder.
 
+**Your steward tracks what still needs connecting on the server (1.1.29).** The `parity` skill tells the house which accounts and tools you use on this laptop, by name only. The house opens builds for missing server rails and names any sign-in or keydrop still needed. Sending the list starts that work; it does not mean every account already works from Telegram.
+
 **Your work files go to the company Drive (1.1.27).** The `files` skill saves, lists and fetches your work documents
 (quotes, reports, spreadsheets) in your own WORK FILES folder in the company Drive (once Monday has set one up for you) instead of a personal OneDrive or the
 desktop. It uses the key your setup already saved, reaches your folder and nothing else, and never deletes anything.

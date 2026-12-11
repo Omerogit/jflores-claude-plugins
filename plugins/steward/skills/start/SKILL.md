@@ -117,6 +117,10 @@ that "stop being my steward" removes it. Ask if you may add it. On their yes, ru
 (after the landing has finished: if it says there is no steward yet, wait a minute and run it again). On a no, say
 that is fine, and that `/steward:start` offers it again any time.
 
+## Step 7 - parity, the day the steward lands
+
+Once the steward has landed, run `/steward:parity` after the wake line. It reports what this person uses the laptop for so the house starts building the missing server rails from day one. Say in one line that the list was reported; do not claim that access is working merely because it was listed or a build was opened.
+
 ## Your person's board (read only)
 
 If the person asks what is waiting for them (or at their reminders), run `steward.py board`. It lists their own open
