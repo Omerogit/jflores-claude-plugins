@@ -22,9 +22,11 @@ Omero sends (the same key the refocus plugin uses; connecting either plugin conn
     steward.py note --side person|work --title T (--text T | -)   a steward's own note
     steward.py move <id> --to person|work [--folder F]
     steward.py list [--folder F] | read <id> | whoami
+    steward.py ask "<question>" [--wait 100] | ask-read <id> [--wait 100]   (1.1.31: ask your server self)
 
 Exit codes: 3 not connected - 4 VERIFY FAIL - 5 the door refused - 6 the door did not answer - 7 a J Flores house
-machine (office seat, Omero's bench), where stewards do not run.
+machine (office seat, Omero's bench), where stewards do not run - 8 NO ANSWER YET (sent, awaiting reply) - 9 NOT
+LINKED (not sent) - 10 SENT, ANSWER READ FAILED (sent; read it with ask-read).
 """
 import argparse
 import hashlib
@@ -349,36 +351,116 @@ def cmd_file(a):
     out("  %d bytes  sha256 %s  VERIFIED against the server's copy" % (n, want_sha))
 
 
+# 1.1.31 r3 (Bez's holds H1/H2 on r1/r2): the three states are never blurred. NOT LINKED = not sent, nothing read.
+# NO ANSWER YET = sent, awaiting its reply. SENT, ANSWER READ FAILED = sent (the door accepted it), the read failed.
+# No line here promises what the server side can do: that is for its own reply to say.
+NOT_LINKED = ("NOT LINKED  the question was NOT sent and nothing was read: this laptop is not linked to your server "
+              "self yet. Tell your person: \"I haven't checked that yet. This laptop isn't linked to my server side, "
+              "so the question was not sent; you can reach me on Telegram while we connect it.\" A link from Monday "
+              "(steward.py thread-connect <link>) connects it.")
+TOTAL_CAP = 110         # seconds for the whole command, door calls and sleeps included: Claude Code cuts a Bash call
+                        # at 120 s (r1's 100 s wait alone ran to 121 s with two slow reads; Bez's clock probe)
+POST_MAX = 15           # the question's own submission, out of the same budget
+
+
+def linked_conf():
+    """thread.json, or None (ask and ask-read say NOT LINKED instead of the generic exit; 1.1.31)."""
+    c = load_json(THREAD_CONF, None)
+    return c if (c and c.get("base") and c.get("token")) else None
+
+
+def read_failed(mid, why):
+    out("SENT, ANSWER READ FAILED  the question %s was sent and the door accepted it, but reading its reply failed "
+        "(%s). Nothing needs sending again: read the reply with: steward.py ask-read %s. Do not ask twice."
+        % (mid, why, mid))
+    sys.exit(10)
+
+
+def wait_answer(c, mid, deadline):
+    """Poll the thread for the seat's say-line that replies to mid, never past deadline (time.monotonic()): every read
+    and every sleep is cut to what is left. Prints ANSWER; or NO ANSWER YET (exit 8); or SENT, ANSWER READ FAILED
+    (exit 10) when a read fails after the question was accepted - never "nothing was changed"."""
+    base = c["base"].rstrip("/")
+    while True:
+        left = deadline - time.monotonic()
+        if left <= 0.2:
+            break
+        try:
+            st, b = http("GET", base + "/thread?since=0", key=c["token"], timeout=max(0.2, min(60.0, left)))
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            if deadline - time.monotonic() <= 0.3:
+                break                               # cut short by the budget itself: still awaiting, not a failure
+            read_failed(mid, type(e).__name__)
+        if st == 401:
+            read_failed(mid, "the thread door refused this laptop's token; it needs a new link")
+        if st == 200:
+            for ln in b.get("lines") or []:
+                if str(ln.get("reply_to")) == str(mid) and ln.get("kind") == "say":
+                    out("ANSWER  (from your server self, read in your steward's room) %s" % ln.get("body"))
+                    return
+        elif st >= 400:
+            read_failed(mid, "the thread door answered HTTP %d" % st)
+        left = deadline - time.monotonic()
+        if left > 0.2:
+            time.sleep(min(3.0, left))
+    out("NO ANSWER YET  the question %s was sent and is awaiting its reply; nothing has been read yet. Tell your person "
+        "exactly that, and read it later with: steward.py ask-read %s. Do not ask twice." % (mid, mid))
+    sys.exit(8)
+
+
 def cmd_ask(a):
     """Ask this steward's server seat from the laptop and read its answer in the thread. The seat answers in the room
-    only: nothing goes to the person's phone (2026-11-18)."""
+    only: nothing goes to the person's phone (2026-11-18). 1.1.31: the whole command keeps under TOTAL_CAP. r4 (Bez's
+    hold on r3): the live door can post the question and then fail its own read-back, answering 200 ok:false WITH the
+    mid; that mid is kept and the reply is read by it. No line promises that asking again is safe: the door keeps its
+    repeat ledger only after a verified post, so a repeat can reach the seat twice."""
     import uuid
-    c = thread_conf()
+    start = time.monotonic()
+    c = linked_conf()
+    if not c:
+        out(NOT_LINKED)
+        sys.exit(9)
     base = c["base"].rstrip("/")
     text = (a.question or "").strip()
     if not text:
         sys.exit("steward: an empty question")
-    st, b = http("POST", base + "/ask", key=c["token"], body={"id": "ask-" + uuid.uuid4().hex, "text": text})
+    deadline = start + max(1, min(int(a.wait), TOTAL_CAP))
+    cid = "ask-" + uuid.uuid4().hex
+    try:
+        st, b = http("POST", base + "/ask", key=c["token"], body={"id": cid, "text": text},
+                     timeout=max(1.0, min(POST_MAX, deadline - time.monotonic())))
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        out("NOT CONFIRMED SENT  the door did not answer (%s), so the question may or may not have reached your server "
+            "self; nothing was read. Do not ask it again on your own: a repeat could reach your server self twice. Tell "
+            "your person you could not confirm it got through and nothing has been checked, and that they can reach you "
+            "on Telegram. (client id %s, for the record)" % (type(e).__name__, cid))
+        sys.exit(6)
     if st == 401:
         sys.exit("steward: the thread door does not accept this laptop's token (reconnect with a new link)")
-    if st != 200 or not b.get("ok"):
-        out("steward: the door refused: %s" % b.get("error", "HTTP %d" % st))
+    mid = b.get("mid") if isinstance(b, dict) else None
+    if st == 200 and not b.get("ok") and mid:
+        # the live door's partial success: it posted the question as mid, then could not read it back to confirm
+        out("POSTED, NOT VERIFIED  the question went to your server self as %s, but the door could not confirm it. Do "
+            "not ask it again: its reply is read by that id (steward.py ask-read %s). Reading it now, up to %ds."
+            % (mid, mid, max(0, int(deadline - time.monotonic()))))
+        wait_answer(c, mid, deadline)
+        return
+    if st != 200 or not b.get("ok") or not mid:
+        out("NOT SENT  the door refused the question: %s. Nothing was read." % b.get("error", "HTTP %d" % st))
         sys.exit(5)
-    mid, wait_s = b["mid"], max(0, int(a.wait))
-    out("ASKED  %s (waiting up to %ds for your steward's seat to answer in the thread)" % (mid, wait_s))
-    deadline, since = time.time() + wait_s, 0.0
-    while True:
-        st, b = http("GET", base + "/thread?since=%s" % since, key=c["token"])
-        if st == 200:
-            for ln in b.get("lines") or []:
-                if ln.get("reply_to") == mid and ln.get("kind") == "say":
-                    out("ANSWER  %s" % ln.get("body"))
-                    return
-        if time.time() >= deadline:
-            out("NO ANSWER YET after %ds. The ask %s is in the thread; the seat may be busy. Read the thread again "
-                "later; do not ask twice." % (wait_s, mid))
-            sys.exit(8)
-        time.sleep(3)
+    out("ASKED  %s (sent; awaiting your server self's reply in the thread, up to %ds)"
+        % (mid, max(0, int(deadline - time.monotonic()))))
+    wait_answer(c, mid, deadline)
+
+
+def cmd_answer(a):
+    """Read the seat's reply to an earlier ask by its id (1.1.31), after NO ANSWER YET or SENT, ANSWER READ FAILED."""
+    start = time.monotonic()
+    c = linked_conf()
+    if not c:
+        out(NOT_LINKED)
+        sys.exit(9)
+    wait_answer(c, a.mid.strip(), start + max(1, min(int(a.wait), TOTAL_CAP)))
 
 
 def cmd_whoami(a):
@@ -630,7 +712,10 @@ def main():
     sub.add_parser("board")
     ak = sub.add_parser("ask")
     ak.add_argument("question")
-    ak.add_argument("--wait", type=int, default=180)
+    ak.add_argument("--wait", type=int, default=100)
+    an = sub.add_parser("ask-read")
+    an.add_argument("mid")
+    an.add_argument("--wait", type=int, default=100)
     fl = sub.add_parser("file")
     fl.add_argument("id")
     fl.add_argument("--out", required=True)
@@ -653,7 +738,7 @@ def main():
          "welcome": cmd_welcome,
          "status": cmd_status, "brief": cmd_brief, "finish": cmd_finish, "draft": cmd_draft, "ratify": cmd_ratify,
          "pause": cmd_pause, "resume": cmd_resume, "wakeline": cmd_wakeline, "note": cmd_note, "move": cmd_move, "list": cmd_list,
-         "read": cmd_read, "files": cmd_files, "file": cmd_file, "ask": cmd_ask, "board": cmd_board}[a.cmd](a)
+         "read": cmd_read, "files": cmd_files, "file": cmd_file, "ask": cmd_ask, "ask-read": cmd_answer, "board": cmd_board}[a.cmd](a)
     except NoBrain as e:
         out("+----------------------------------------------------------------------------+")
         out("| NOT CONNECTED - this Claude Code is not connected to the company Brain yet. |")

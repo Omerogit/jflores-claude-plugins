@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import steward as S  # noqa: E402
 import thread_client as TC  # noqa: E402
 import mirror as M  # noqa: E402
+import server_hands as SH  # noqa: E402  (1.1.31: one steward, one answer)
 
 FD = os.path.join(S.SD, "formation")
 SESS = os.path.join(S.SD, "sessions")
@@ -153,7 +154,27 @@ def wake(sid, reason, tp, w):
         % (reason, person, agent.title(), person, paths,
            "SOME OF THIS IS THE LAST WALKED COPY - the Brain could not be reached. Say so plainly.\n" if cached else "",
            acct.get("missing") or "nothing"))
+    server_self(agent, person, "rule")
     sitdown(w)
+
+
+def server_self(agent, person, what, prompt=""):
+    """1.1.31 (build samuel-laptop-mail-one-answer, 12-12): the laptop body asks its server self before it ever says it
+    can't (scripts/server_hands.py). what="rule" at every waking, "nudge" on a prompt that touches a server hand.
+    Never blocks a prompt; a job from the seat itself (STEWARD_RUNNER_JOB) never asks the seat back."""
+    if os.environ.get("STEWARD_RUNNER_JOB") or os.environ.get("STEWARD_SERVER_SELF") == "off":
+        return
+    try:
+        linked = bool(TC.conf())
+        if what == "rule":
+            sys.stdout.write(SH.standing_rule(agent.title(), person or "your person", ROOT, linked))
+        else:
+            sys.stdout.write(SH.nudge(prompt, agent.title(), person or "your person", ROOT, linked))
+    except Exception as e:
+        try:
+            TC.log("server_self %s failed: %s" % (what, type(e).__name__))
+        except Exception:
+            pass
 
 
 def sitdown(w):
@@ -304,6 +325,8 @@ def on_prompt(ev):
         return
     if w.get("kind") == "steward":
         hold(sid, tp, w)
+        if S.has_wake_block():
+            server_self((w.get("agent") or "STEWARD").upper(), (w.get("person") or "").capitalize(), "nudge", prompt)
         return
     st = sess(sid)
     if prompt.strip().startswith("/steward:start"):
