@@ -108,18 +108,40 @@ EXACT_RULES = (
 BROWSER_LINE = re.compile(r"(?m)^BROWSER JOB[ \t]*$")
 PAGE_LINE = re.compile(r"(?m)^BROWSER PAGE: (https://[A-Za-z0-9.-]+(?:/[A-Za-z0-9._~%/?=&+-]*)?)[ \t]*$")
 BROWSER_TOOLS = "mcp__claude-in-chrome__*"
+# 1.1.32 (pool-steward-runner-chrome-1214): a newer Claude Code loads MCP tools on demand through ToolSearch, so a browser
+# job also allows ToolSearch (read-only); without it the extension's tools can be attached and still never be found.
+BROWSER_LOAD = "ToolSearch"
+NO_TASK = ("did NOT run: a browser job needs a task. It named a page but said nothing to do there, so nothing was "
+           "opened on a guess. Write the page line, then one or more lines saying what to do or read on it.")
+NO_TOOLS = ("did NOT finish: the session could not find the Claude extension's tools, so nothing was done on the page. "
+            "Chrome and the extension were connected when it started, so there is nothing to fix on this laptop: pass this "
+            "message to the steward's builders. How it was launched (for them): ")
 NO_BROWSER = ("did NOT run: no browser. Chrome is not open on this laptop, or the Claude extension in it is not "
               "connected. Nothing was opened or typed.")
 BROWSER_RULES = (
     "\n\nThis is a BROWSER job. Use the person's Chrome (the Claude extension) and open ONLY this page: {page}\n"
     "Do not open any other address, follow a link off this page, sign in, change a setting or fill a field, except "
     "to type the EXACT TEXT block when the job has one. If the page asks you to sign in, or is not the page the job "
-    "names, stop and begin your answer with the word STOPPED: then what you saw. Close any tab you opened.")
+    "names, stop and begin your answer with the word STOPPED: then what you saw. Close any tab you opened.\n"
+    "Before anything else, load the Claude extension's tools (select_browser, then the page tools). If they are not "
+    "there, do nothing else and begin your answer with the words STOPPED: no browser tools.")
+
+
+NO_TOOLS_WORD = "STOPPED: no browser tools"
 
 
 def needs_browser(job):
     """True when the job says BROWSER JOB on a line of its own."""
     return bool(BROWSER_LINE.search((job or "").replace("\r\n", "\n")))
+
+
+def browser_task(job):
+    """The job's own words besides the head line and the two marker lines: what to do on the page. '' when there are none."""
+    t = JOB_HEAD.sub("", (job or "").replace("\r\n", "\n"), count=1)
+    t = re.sub("[\u200b\u200c\u200d\u2060\ufeff]", "", t)       # zero-width characters are not words
+    keep = [l for l in t.split("\n") if l.strip() and not BROWSER_LINE.match(l) and not l.startswith("BROWSER PAGE:")
+            and l.strip() not in (SENT_OPEN, SENT_CLOSE)]            # the read-back markers are the answer format, not a task
+    return "\n".join(keep).strip()
 
 
 def browser_page(job):
@@ -611,6 +633,8 @@ def report(c, st):
             head = "The job from %s was ended by a STOP after %d s." % (hhmm(d.get("job_ts")), d.get("secs") or 0)
         elif d.get("timeout"):
             head = "The job from %s ran past %d minutes and was ended." % (hhmm(d.get("job_ts")), JOB_TIMEOUT // 60)
+        elif d.get("error") and d.get("no_tools"):          # 1.1.32 r3: this session did start and ran, so it never says "could not start"
+            head = "The job from %s started but %s" % (hhmm(d.get("job_ts")), d["error"])
         elif d.get("error"):
             head = "The job from %s could not start: %s" % (hhmm(d.get("job_ts")), d["error"])
         elif d.get("rc") != 0:
@@ -702,6 +726,10 @@ def run(mid):
             res["error"] = bad
             save(done, res)
             return
+        if not browser_task(j.get("job")):
+            res["error"] = NO_TASK
+            save(done, res)
+            return
         if not browser_ready(procs()):
             res["error"] = NO_BROWSER
             save(done, res)
@@ -713,7 +741,7 @@ def run(mid):
         return
     env = dict(os.environ, STEWARD_THREAD="off", STEWARD_MIRROR="off", STEWARD_RUNNER_JOB=mid)
     args = [claude, "-p", "--output-format", "text", "--max-turns", str(MAX_TURNS),
-            "--permission-mode", "acceptEdits", "--allowedTools", TOOLS + ("," + BROWSER_TOOLS if browser else "")]
+            "--permission-mode", "acceptEdits", "--allowedTools", TOOLS + ("," + BROWSER_TOOLS + "," + BROWSER_LOAD if browser else "")]
     if browser:
         args.append("--chrome")
     kw = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=os.path.expanduser("~"),
@@ -740,6 +768,9 @@ def run(mid):
         res["want"] = exact
     res.update(rc=p.returncode, secs=int(time.time() - t0),
                out=full[-OUT_MAX:] or (err or b"").decode("utf-8", "replace")[-800:])
+    res["launch"] = " ".join(a if " " not in a else '"%s"' % a for a in args[1:])      # the flags, never the prompt: the next miss is read, not guessed
+    if browser and full.lstrip().startswith(NO_TOOLS_WORD):
+        res["error"], res["no_tools"] = NO_TOOLS + res["launch"], True
     try:
         os.remove(os.path.join(PIDS, "job-%s.json" % re.sub(r"[^A-Za-z0-9_-]", "", mid)[:40]))
     except OSError:
