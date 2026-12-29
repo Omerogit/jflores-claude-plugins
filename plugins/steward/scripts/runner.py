@@ -135,6 +135,161 @@ def needs_browser(job):
     return bool(BROWSER_LINE.search((job or "").replace("\r\n", "\n")))
 
 
+# 1.1.34 (pool-steward-browser-work-to-scheduled): a browser job is NEVER started in a spawned `claude -p` session: such a
+# session has no Claude-in-Chrome and CDP (9222-9224) is refused, so five Indeed jobs died there on 12-29. It is written to
+# a queue file instead, and the laptop's SCHEDULED browser task (which does have the browser) runs `runner.py browser-queue`
+# first, does each job under its own standing rules, and answers with `runner.py browser-done <mid>`, which posts the result
+# to the room the job came from. A job is a browser job when the seat tags it (`BROWSER JOB` on a line of its own) or when
+# it names a page on a site that needs a sign-in (BROWSER_HOSTS); the seat's tag is the first door, the host list is the net.
+BROWSER_HOSTS = ("indeed.com", "voice.google.com", "capitalone.com")
+BARE_HOST = re.compile(r"(?i)(?<![\w.@-])((?:[a-z0-9-]+\.)*(?:indeed\.com|voice\.google\.com|capitalone\.com))(?![\w-]|\.\w)")
+QUEUE_TASK_FILE = "browser-task.json"        # optional {"task": "indeed-ac-reply-watch", "at": "9:00"}: names the next task in the answer
+QUEUE_MAX_AGE_S = 36 * 3600                  # a queued job nobody ran in a day and a half is answered "did NOT run", never left silent
+
+
+def bq_path():
+    return os.path.join(RD, "browser-queue.jsonl")
+
+
+def browser_tagged(job):
+    """True for a job that needs a browser: tagged BROWSER JOB, or naming a page on a sign-in site."""
+    if needs_browser(job):
+        return True
+    return bool(BARE_HOST.search(job or ""))        # with or without https://, a sign-in site's own name or a subdomain of it
+
+
+class bq_lock(object):
+    """The queue file is read, changed and rewritten by the tick and by the scheduled task at the same time: one holder at a time."""
+    def __enter__(self):
+        os.makedirs(RD, exist_ok=True)
+        self.p = bq_path() + ".lock"
+        end = time.time() + 15
+        while True:
+            try:
+                os.close(os.open(self.p, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+                return self
+            except OSError:
+                try:
+                    if time.time() - os.path.getmtime(self.p) > 60:
+                        os.remove(self.p)              # a holder that died
+                        continue
+                except OSError:
+                    pass
+                if time.time() > end:
+                    return self                        # never hang a tick: go on, the write is atomic
+                time.sleep(0.05)
+
+    def __exit__(self, *a):
+        try:
+            os.remove(self.p)
+        except OSError:
+            pass
+
+
+def bq_read():
+    out = []
+    try:
+        with open(bq_path(), encoding="utf-8") as f:
+            for line in f:
+                try:
+                    out.append(json.loads(line))
+                except ValueError:
+                    pass
+    except OSError:
+        pass
+    return out
+
+
+def bq_write(items):
+    os.makedirs(RD, exist_ok=True)
+    tmp = bq_path() + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        for it in items:
+            f.write(json.dumps(it, ensure_ascii=False) + "\n")
+    os.replace(tmp, bq_path())
+
+
+def queued_words():
+    t = load(os.path.join(RD, QUEUE_TASK_FILE), {}) or {}
+    return "browser job, queued for %s at %s" % (str(t.get("task") or "the next scheduled browser task")[:60],
+                                                 str(t.get("at") or "its next run")[:20])
+
+
+def bq_add(mid, ts, job):
+    """Queue one browser job, once. Returns True when it was new."""
+    with bq_lock():
+        items = bq_read()
+        if any(i.get("mid") == mid for i in items):
+            return False
+        items.append({"mid": mid, "ts": ts, "job": job, "queued": time.time()})
+        bq_write(items)
+    return True
+
+
+def bq_expire(c, now):
+    with bq_lock():
+        items = bq_read()
+        keep = []
+        for i in items:
+            if now - float(i.get("queued") or now) > QUEUE_MAX_AGE_S:
+                save(os.path.join(JOBS, "%s.done.json" % i["mid"]), {
+                    "mid": i["mid"], "job_ts": i.get("ts"), "started": now, "cid": "runner-bqdone-%s" % i["mid"],
+                    "error": "no scheduled browser task took it within %d hours. Nothing was opened or sent." % (QUEUE_MAX_AGE_S // 3600)})
+            else:
+                keep.append(i)
+        if len(keep) != len(items):
+            bq_write(keep)
+
+
+def browser_queue_cmd():
+    """What the scheduled browser task runs FIRST: the pending browser jobs, one block each. It does each one with its own
+    browser and standing rules (read-only jobs at once; a send only under the rules it already has), then answers each with
+    `browser-done <mid>`."""
+    with bq_lock():                                  # a job is CLAIMED the moment it is printed: a task that dies after a send never prints it twice
+        items = bq_read()
+        fresh = [i for i in items if not i.get("claimed")]
+        for i in fresh:
+            i["claimed"] = time.time()
+        if fresh:
+            bq_write(items)
+    gone = [i for i in items if i not in fresh]
+    print("BROWSER QUEUE: %d new job(s)" % len(fresh))
+    for i in gone:
+        print("---- CLAIMED EARLIER, NOT ANSWERED: %s (from %s). Do NOT do it again: look at the page for what it did, then answer "
+              "browser-done with what you found (start with --error if you cannot tell). ----" % (i["mid"], hhmm(i.get("ts"))))
+    for i in fresh:
+        print("---- JOB %s (from %s) ----" % (i["mid"], hhmm(i.get("ts"))))
+        print(JOB_HEAD.sub("", i.get("job") or "", count=1).strip())
+    if fresh:
+        print("---- END. Do each job in your own browser. Then, for each, pipe your answer to: runner.py browser-done <mid> "
+              "(add --error as the first word of the answer when it did not run). Answer EACH job right after you do it, never all at the end: "
+              "the answer is posted to the room it came from. ----")
+
+
+def browser_done_cmd(mid, answer, failed=False):
+    c = TC.conf()
+    it = next((i for i in bq_read() if i.get("mid") == mid), None)
+    if not c or not it:
+        print("no such queued job")
+        return 1
+    res = {"mid": mid, "cid": "runner-bqdone-%s" % mid, "job_ts": it.get("ts"), "started": it.get("queued") or time.time(), "rc": 0,
+           "secs": int(time.time() - float(it.get("queued") or time.time()))}
+    exact, bad = parse_exact(it.get("job"))
+    if failed:
+        res["error"] = (answer or "no reason given").strip()[-800:]
+    else:
+        res["out"] = (answer or "").strip()[-OUT_MAX:]
+        if exact is not None:
+            res["exact"], res["sent"] = exact_verdict(exact, answer or "")
+            res["want"] = exact
+    save(os.path.join(JOBS, "%s.done.json" % mid), res)
+    with bq_lock():
+        bq_write([i for i in bq_read() if i.get("mid") != mid])
+    report(c, load(STATE, {}))
+    print("posted")
+    return 0
+
+
 def browser_task(job):
     """The job's own words besides the head line and the two marker lines: what to do on the page. '' when there are none."""
     t = JOB_HEAD.sub("", (job or "").replace("\r\n", "\n"), count=1)
@@ -561,12 +716,27 @@ def _tick(c, now):
         if any(t > ln["ts"] for t in spoke) and not is_stop(text):
             log("job %s skipped: the person's own session spoke after it and had it in front of it" % ln["id"])
             continue
+        if not is_stop(text) and browser_tagged(text):
+            if bq_add(ln["id"], ln["ts"], text):                 # never a spawned session: the scheduled browser task takes it
+                tell(c, "runner-bq-%s" % ln["id"], "The job from %s: %s." % (hhmm(ln["ts"]), queued_words()))
+                log("job %s queued for the browser task" % ln["id"])
+            continue
         (stops if is_stop(text) else queue).append({"mid": ln["id"], "ts": ln["ts"], "job": text})
+    held_browser = [q for q in queue if browser_tagged(q.get("job"))]   # one that was waiting here before this version
+    for q in held_browser:
+        queue.remove(q)
+        if bq_add(q["mid"], q["ts"], q["job"]):
+            tell(c, "runner-bq-%s" % q["mid"], "The job from %s: %s." % (hhmm(q["ts"]), queued_words()))
     st["seen"] = seen[-500:]
     save(STATE, st)
     for s in stops:                              # a STOP never waits behind a job, and drops what was waiting
         dropped = [q for q in queue if q["ts"] < s["ts"]]
         queue[:] = [q for q in queue if q["ts"] >= s["ts"]]
+        with bq_lock():
+            bq = bq_read()
+            dropped += [q for q in bq if q["ts"] < s["ts"]]
+            if len(bq) != len([q for q in bq if q["ts"] >= s["ts"]]):
+                bq_write([q for q in bq if q["ts"] >= s["ts"]])
         st["queue"] = queue
         save(STATE, st)
         ended = stop_all()
@@ -578,6 +748,7 @@ def _tick(c, now):
             if dropped else ""))
         log("stop %s: %d tree(s), %d dropped" % (s["mid"], len(ended), len(dropped)))
     st = load(STATE, {})
+    bq_expire(c, now)
     report(c, st)
     recs = records()
     table = procs() if recs else {}
@@ -669,7 +840,7 @@ def report(c, st):
             if (v != "stopped" or ended) and d.get("sent") is not None:
                 blocks += "\nWhat the session read back:\n%s\n%s\n%s" % (SENT_OPEN, d["sent"], SENT_CLOSE)
             body = blocks + ("\n\nIts own answer:\n" + body if body else "")
-        if tell(c, "runner-%s" % mid, head + ("\n\n" + body if body else "")):
+        if tell(c, d.get("cid") or "runner-%s" % mid, head + ("\n\n" + body if body else "")):
             os.replace(path, path[:-len(".done.json")] + ".told.json")
 
 
@@ -719,7 +890,12 @@ def run(mid):
         res["error"] = bad
         save(done, res)
         return
-    browser = needs_browser(j.get("job"))
+    if browser_tagged(j.get("job")):             # a browser job that reached a spawned session anyway: answer at once, never try
+        bq_add(mid, j.get("ts"), j.get("job"))
+        res.update(rc=0, secs=0, out=queued_words() + ". Nothing was opened.")
+        save(done, res)
+        return
+    browser = False
     if browser:
         page, bad = browser_page(j.get("job"))
         if bad:
@@ -844,6 +1020,12 @@ def main(argv):
         run(argv[2])
     elif cmd == "stop":
         print(stop_all())
+    elif cmd == "browser-queue":
+        browser_queue_cmd()
+    elif cmd == "browser-done" and len(argv) > 2:
+        raw = sys.stdin.read()
+        failed = raw.lstrip().startswith("--error")
+        sys.exit(browser_done_cmd(argv[2], raw.lstrip()[len("--error"):] if failed else raw, failed))
 
 
 if __name__ == "__main__":
