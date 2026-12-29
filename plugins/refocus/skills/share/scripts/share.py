@@ -120,7 +120,7 @@ def cmd_send(a):
     if r.get("called"):
         out("Monday was called on it, and Omero reads that room too.")
     out("Their answer comes back here on its own: it shows on the person's next message after it arrives, or run")
-    out("`share.py replies` when they ask whether anyone answered.")
+    out("`python3 ~/.claude/bin/jf.py share replies` when they ask whether anyone answered.")
 
 
 def cmd_ask(a):

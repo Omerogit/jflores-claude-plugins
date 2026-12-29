@@ -334,7 +334,7 @@ def cmd_quiet(a):
     with open(QUIET, "w", encoding="utf-8") as f:
         json.dump({"since": time.strftime("%Y-%m-%dT%H:%M:%S")}, f)
     out("quiet ON - no more questions about compacting on this machine. Undo: 'ask me about compacting again'"
-        " (refocus.py quiet --off)")
+        " (python3 ~/.claude/bin/jf.py refocus quiet --off)")
 
 
 def main():

@@ -287,7 +287,7 @@ def cmd_thread_connect(a):
 def thread_conf():
     c = load_json(THREAD_CONF, None)
     if not (c and c.get("base") and c.get("token")):
-        sys.exit("steward: this laptop's thread is not connected yet (steward.py thread-connect <link>)")
+        sys.exit("steward: this laptop's thread is not connected yet (python3 ~/.claude/bin/jf.py steward thread-connect <link>)")
     return c
 
 
@@ -312,7 +312,7 @@ def cmd_file(a):
     c = thread_conf()
     fid = a.id.strip()
     if not re.match(r"^\d{1,10}(\.[A-Za-z0-9]{1,6})?$", fid):
-        sys.exit("steward: a file id looks like 283 or 283.pdf (see: steward.py files)")
+        sys.exit("steward: a file id looks like 283 or 283.pdf (see: python3 ~/.claude/bin/jf.py steward files)")
     req = urllib.request.Request(c["base"].rstrip("/") + "/files/" + fid, headers={
         "Authorization": "Bearer " + c["token"], "User-Agent": UA})
     try:
@@ -357,7 +357,7 @@ def cmd_file(a):
 NOT_LINKED = ("NOT LINKED  the question was NOT sent and nothing was read: this laptop is not linked to your server "
               "self yet. Tell your person: \"I haven't checked that yet. This laptop isn't linked to my server side, "
               "so the question was not sent; you can reach me on Telegram while we connect it.\" A link from Monday "
-              "(steward.py thread-connect <link>) connects it.")
+              "(python3 ~/.claude/bin/jf.py steward thread-connect <link>) connects it.")
 TOTAL_CAP = 110         # seconds for the whole command, door calls and sleeps included: Claude Code cuts a Bash call
                         # at 120 s (r1's 100 s wait alone ran to 121 s with two slow reads; Bez's clock probe)
 POST_MAX = 15           # the question's own submission, out of the same budget
@@ -371,7 +371,7 @@ def linked_conf():
 
 def read_failed(mid, why):
     out("SENT, ANSWER READ FAILED  the question %s was sent and the door accepted it, but reading its reply failed "
-        "(%s). Nothing needs sending again: read the reply with: steward.py ask-read %s. Do not ask twice."
+        "(%s). Nothing needs sending again: read the reply with: python3 ~/.claude/bin/jf.py steward ask-read %s. Do not ask twice."
         % (mid, why, mid))
     sys.exit(10)
 
@@ -404,7 +404,7 @@ def wait_answer(c, mid, deadline):
         if left > 0.2:
             time.sleep(min(3.0, left))
     out("NO ANSWER YET  the question %s was sent and is awaiting its reply; nothing has been read yet. Tell your person "
-        "exactly that, and read it later with: steward.py ask-read %s. Do not ask twice." % (mid, mid))
+        "exactly that, and read it later with: python3 ~/.claude/bin/jf.py steward ask-read %s. Do not ask twice." % (mid, mid))
     sys.exit(8)
 
 
@@ -441,7 +441,7 @@ def cmd_ask(a):
     if st == 200 and not b.get("ok") and mid:
         # the live door's partial success: it posted the question as mid, then could not read it back to confirm
         out("POSTED, NOT VERIFIED  the question went to your server self as %s, but the door could not confirm it. Do "
-            "not ask it again: its reply is read by that id (steward.py ask-read %s). Reading it now, up to %ds."
+            "not ask it again: its reply is read by that id (python3 ~/.claude/bin/jf.py steward ask-read %s). Reading it now, up to %ds."
             % (mid, mid, max(0, int(deadline - time.monotonic()))))
         wait_answer(c, mid, deadline)
         return
@@ -500,10 +500,10 @@ def cmd_start(a):
             (s.get("steward") or {}).get("name") or "your steward", s["person"].capitalize()))
         if not has_wake_block():
             out("WAKE LINE MISSING  this Claude Code does not wake as the steward yet. Offer the wake line: show it "
-                "(steward.py wakeline --show), and on their yes write it (steward.py wakeline --write).")
+                "(python3 ~/.claude/bin/jf.py steward wakeline --show), and on their yes write it (python3 ~/.claude/bin/jf.py steward wakeline --write).")
         return
     if st == "interviewing" and not s.get("welcome_back"):
-        out("NEW  %s's interview has begun. Show the welcome now: run `steward.py welcome` and reply with its output "
+        out("NEW  %s's interview has begun. Show the welcome now: run `python3 ~/.claude/bin/jf.py steward welcome` and reply with its output "
             "exactly as printed." % s["person"].capitalize())
     elif st == "interviewing":
         show_status(s, "WELCOME BACK  the interview picks up where it left off.")
@@ -511,7 +511,7 @@ def cmd_start(a):
         out("DRAFTING  Titus is putting %s's steward together from what they said. They can keep working; they will "
             "be told here when the draft is ready." % s["person"].capitalize())
     elif st in ("drafted", "reviewing"):
-        out("DRAFT READY  the draft is waiting to be read. Run `steward.py draft`.")
+        out("DRAFT READY  the draft is waiting to be read. Run `python3 ~/.claude/bin/jf.py steward draft`.")
     elif st == "landing":
         out("LANDING  the steward is being landed now (a minute or two).")
     elif st == "failed":

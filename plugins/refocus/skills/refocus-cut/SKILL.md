@@ -16,9 +16,7 @@ description: >
 Omero Flores, who built this, 2026-09-23: *"Maybe it should be a nudge and not automatic. That way, they can
 choose, and ask them, 'Do you want to compact?' If they say yes, then run it automatically."*
 
-The script is `scripts/refocus.py` in this skill's base directory. Run it with `python3` (on Windows `python`
-or `py -3` if `python3` is not found). Below, `refocus.py` means that full path. It is plain Python, so any
-shell works; if one shell refuses the command line, run it in the other (Bash or PowerShell).
+Every command here goes through ONE fixed door, so the person's "Allow" is saved once and matches every time (never put a version number, a path, `cd`, or an env-var such as PYTHONIOENCODING in front of it). The command always begins exactly `python3 ~/.claude/bin/jf.py refocus` on a Mac, and `python ~/.claude/bin/jf.py refocus` on Windows; everything that changes (titles, files, ids) goes after that, as arguments. It is plain Python, so any shell works; if one shell refuses the command line, run it in the other (Bash or PowerShell).
 
 ## The two rules
 
@@ -35,7 +33,7 @@ their entire session."*
 
 The person gets a one-time link from Omero. When they paste it:
 
-    refocus.py connect <link>
+    python3 ~/.claude/bin/jf.py refocus connect <link>
 
 It stores this machine's key (only this machine, file mode 0600) and says which desk it reached. The link works
 once. If it says "already used" and they did not use it, tell them to tell Omero straight away.
@@ -46,7 +44,7 @@ a way around it. On Windows the person can paste one line into PowerShell themse
 
 ## Step 0 - the nudge: check, then ask
 
-When the watch fires, finish answering what you were asked. Then run `refocus.py whoami`.
+When the watch fires, finish answering what you were asked. Then run `python3 ~/.claude/bin/jf.py refocus whoami`.
 - **Exit 3 (no brain):** do not offer the refocus. Tell them once: to save notes before compacting they need
   their brain link from Omero, and they can still type /compact themselves. Stop there.
 - **Connected:** ask ONCE, in your own words for this conversation - never a script. It carries four things:
@@ -56,12 +54,12 @@ When the watch fires, finish answering what you were asked. Then run `refocus.py
 
 ## Turning the question off
 
-On "stop asking" (or anything like it): `refocus.py quiet`. Confirm in one line and say how to undo it ("ask me
-about compacting again" = `refocus.py quiet --off`). A person can still say "compact" any time; that is a yes.
+On "stop asking" (or anything like it): `python3 ~/.claude/bin/jf.py refocus quiet`. Confirm in one line and say how to undo it ("ask me
+about compacting again" = `python3 ~/.claude/bin/jf.py refocus quiet --off`). A person can still say "compact" any time; that is a yes.
 
 ## Step 1 - who am I
 
-    refocus.py whoami
+    python3 ~/.claude/bin/jf.py refocus whoami
 
 Exit 3 = no brain: say so, file nothing, cut nothing. The LINE is this project folder's name in capitals (shown
 by whoami); pass `--line NAME` to steps 3, 4 and 5 if the work belongs to another line (in step 4 the line
@@ -69,14 +67,14 @@ is also in the title, and the two must agree).
 
 ## Step 2 - read the method, live
 
-    refocus.py method
+    python3 ~/.claude/bin/jf.py refocus method
 
 Read ALL of it before writing a word. It governs how a CONTINUITY is written, and this skill carries no copy of
 its rules on purpose. If it cannot be read, stop; do not write from memory.
 
 ## Step 3 - read the previous CONTINUITY on this line
 
-    refocus.py previous [--line LINE]
+    python3 ~/.claude/bin/jf.py refocus previous [--line LINE]
 
 It prints the latest one whole, plus the NEXT TITLE. That document is what you EDIT: the conversation supplies
 what is new, the previous one supplies what is settled. NONE means this is the first of its line; say so.
@@ -94,7 +92,7 @@ CONTINUITY - counts, job numbers and ids only.
 Write it to a local file with your file-writing tool (never a shell heredoc - they mangle backslashes and line
 endings), then:
 
-    refocus.py file --title <NEXT TITLE> --content-file <path>
+    python3 ~/.claude/bin/jf.py refocus file --title <NEXT TITLE> --content-file <path>
 
 It must print **VERIFY PASS** with three matching hashes (intended, the door's read-back, and this machine's own
 read-back). **VERIFY FAIL (exit 4) means do not cut** - report it, fix it, file again. After a PASS, older
@@ -102,7 +100,7 @@ CONTINUITYs on the line move to the desk's `_HISTORY` (never deleted; the same f
 
 ## Step 5 - the cut
 
-    refocus.py cut --continuity-id <FILEID> --name <TITLE> [--line LINE]
+    python3 ~/.claude/bin/jf.py refocus cut --continuity-id <FILEID> --name <TITLE> [--line LINE]
 
 - **It prints `ARMED`:** this plugin's autocut compacts the conversation ONCE when this reply ends - the same
   compact `/compact` makes, it stays on screen. Say in one line: *"Filed and verified. Compacting when this reply

@@ -17,9 +17,7 @@ in the right direction."* Before this it was copy and paste over Telegram. Now w
 help room in the J Flores Office; Monday (the company's chief of staff, a teammate of the house) is called on it,
 Omero reads it, and the answer comes back to this Claude Code.
 
-The script is `scripts/share.py` in this skill's base directory. Run it with `python3` (on Windows `python` or
-`py -3` if `python3` is not found). Below, `share.py` means that full path. It uses the key `refocus.py connect`
-stored; with no brain connected it says so (exit 3) and sends nothing.
+Every command here goes through ONE fixed door, so the person's "Allow" is saved once and matches every time (never put a version number, a path, `cd`, or an env-var such as PYTHONIOENCODING in front of it). The command always begins exactly `python3 ~/.claude/bin/jf.py share` on a Mac, and `python ~/.claude/bin/jf.py share` on Windows; everything that changes (titles, files, ids) goes after that, as arguments. It uses the key `python3 ~/.claude/bin/jf.py refocus connect` stored; with no brain connected it says so (exit 3) and sends nothing.
 
 ## When you are stuck, offer it once
 
@@ -44,7 +42,7 @@ any dollar amount. Job and invoice numbers are fine. If the thing that broke inv
 
 Show the person what you are about to send in a few lines (they may want to add something), then:
 
-    share.py send --title "<a few words>" --file <a file holding the text>
+    python3 ~/.claude/bin/jf.py share send --title "<a few words>" --file <a file holding the text>
 
 Write the text to a file first (a temp file is fine) so nothing is lost to quoting. It prints **SENT ... VERIFY
 PASS** when the house has it word for word. Tell the person it is sent, and that the answer will show up here.
@@ -56,7 +54,7 @@ reach the server, get a credential or a key, see Brain folders beyond this desk,
 on the server. Do not look for a way around that, and do not ask the person to write it up for Omero. Say plainly
 what is needed and why, and on the person's yes:
 
-    share.py ask --need "<one line: what is needed>" --why "<one or two lines: what it is for>" --file <more detail>
+    python3 ~/.claude/bin/jf.py share ask --need "<one line: what is needed>" --why "<one or two lines: what it is for>" --file <more detail>
 
 It reaches Omero's phone as a message with **Approve** and **Decline** buttons. When he taps, the answer comes back
 here. If he approves, Monday carries it out (or hands it to whoever builds it) and says here what was done. The
@@ -71,9 +69,9 @@ The refocus watch checks for answers while a share is open. When one has arrived
 of the person's next message. **Show it to the person first, in full, before anything else** - it is written to
 them. Then help them do what it says. If the person asks whether anyone answered:
 
-    share.py replies
+    python3 ~/.claude/bin/jf.py share replies
 
-`share.py thread` shows the last messages both ways, if they want to see what was sent.
+`python3 ~/.claude/bin/jf.py share thread` shows the last messages both ways, if they want to see what was sent.
 
 If the answer is a fix you can carry out here, offer to do it. If it needs something only the person can do (a
 command they must run themselves, a setting only they can change), say so plainly and walk them through it.

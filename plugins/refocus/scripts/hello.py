@@ -26,11 +26,22 @@ def house_machine():
                 or os.path.isdir("/home/monday/office"))
 
 
+def install_door():
+    """Put the one stable door at ~/.claude/bin/jf.py (Windows and Mac alike), or refresh it when this version's copy
+    differs. Never raises: a failed copy must not stop the session."""
+    try:
+        import jf
+        jf.install()
+    except Exception:
+        pass
+
+
 def main():
     if yields_to_org_copy():
         return                              # the org-synced copy runs instead
     if house_machine():
         return
+    install_door()
     try:
         with open(CONF, encoding="utf-8-sig") as f:
             c = json.load(f)
@@ -43,13 +54,13 @@ def main():
         "J FLORES BRAIN: this computer IS connected, as %s, through the J Flores Brain door (%s). It is not reached\n"
         "through Google Drive. Do not search Drive for it, and do not ask anyone to share Drive folders or give a\n"
         "server key. This computer reaches the person's own desk in the Brain, which is all it is meant to reach.\n"
-        "To check or use it: the refocus-cut skill's `refocus.py whoami` (and `read <id>` for the person's own files).\n"
+        "To check or use it: the refocus-cut skill's `python3 ~/.claude/bin/jf.py refocus whoami` (and `read <id>` for the person's own files).\n"
         "Brain ids cited inside house skills (like win-them-over) will not open from here. That is expected: work\n"
         "from the skill text. Anything that needs more (a server, a bot, a credential, a Brain folder) goes to Omero\n"
-        "through the share skill (`share.py ask`), never around it.\n"
+        "through the share skill (`python3 ~/.claude/bin/jf.py share ask`), never around it.\n"
         "HOUSECALL PRO IS CONNECTED TOO, through the same door: customers, jobs and job numbers, line items and part\n"
         "numbers, the schedule, estimates, invoices, memberships, the audit line. Read it with the housecall-pro\n"
-        "skill (`hcp.py`), read only. Never say this computer is not connected to Housecall Pro, and never ask for an\n"
+        "skill (`python3 ~/.claude/bin/jf.py hcp`), read only. Never say this computer is not connected to Housecall Pro, and never ask for an\n"
         "HCP login or key: the server reads it with the house's own session.\n" % (who, c["door"]))
     welcome(who)
     worklog_told(who)
@@ -108,7 +119,7 @@ your own words - not a list read out, not this text. Keep it short, then offer t
   - A direct line to Monday and Omero: they say "send this to Omero" when they are stuck (the share skill), and the
     answer comes back right here in Claude Code. No more screenshots over Telegram.
   - Permission on Omero's phone: anything that needs his OK (a server, a saved login, a credential, a new tool)
-    reaches him as Approve / Decline, and the answer comes back here (`share.py ask`).
+    reaches him as Approve / Decline, and the answer comes back here (`python3 ~/.claude/bin/jf.py share ask`).
   - Housecall Pro, from right here: they can ask about any customer, job number, schedule, estimate, invoice or
     membership, and you read it for them (the housecall-pro skill). Read only, and no HCP login on this computer.
   - Passwords saved safely: a one-time link puts a key straight into the company's secret store, never into a chat

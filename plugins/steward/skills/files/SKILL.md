@@ -11,16 +11,15 @@ description: >
 Work files belong in the company's storage, where the company can keep them safe and find them, not on a personal
 OneDrive or one computer's desktop. This person's key reaches their own WORK FILES folder and nothing else.
 
-The script is `scripts/workfiles.py` in this skill's base directory. Run it with `python3` (on Windows `python` or
-`py -3`). Standard library only; it uses the key already saved by the setup.
+Every command here goes through ONE fixed door, so the person's "Allow" is saved once and matches every time (never put a version number, a path, `cd`, or an env-var such as PYTHONIOENCODING in front of it). The command always begins exactly `python3 ~/.claude/bin/jf.py files` on a Mac, and `python ~/.claude/bin/jf.py files` on Windows; everything that changes (titles, files, ids) goes after that, as arguments. Standard library only. It uses the key already saved by the setup.
 
-- `workfiles.py list [Folder/Sub]` - what is there.
-- `workfiles.py put FILE [Folder/Sub]` - save one work file (up to 20 MB). Same name already there is refused;
+- `python3 ~/.claude/bin/jf.py files list [Folder/Sub]` - what is there.
+- `python3 ~/.claude/bin/jf.py files put FILE [Folder/Sub]` - save one work file (up to 20 MB). Same name already there is refused;
   add `--replace` only when the person means to put a new version over it.
-- `workfiles.py putdir DIR [Folder/Sub]` - copy a whole folder up, keeping its folders. Files already there are skipped
+- `python3 ~/.claude/bin/jf.py files putdir DIR [Folder/Sub]` - copy a whole folder up, keeping its folders. Files already there are skipped
   and listed. It refuses a folder inside OneDrive (or above one) and reads nothing: OneDrive files may live only in the
   cloud, and reading them downloads them.
-- `workfiles.py get ID [OUT]` - bring one back by its id.
+- `python3 ~/.claude/bin/jf.py files get ID [OUT]` - bring one back by its id.
 
 Rules:
 - Work files only. Personal files stay where they are.

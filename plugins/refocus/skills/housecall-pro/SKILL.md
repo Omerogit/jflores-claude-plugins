@@ -15,18 +15,17 @@ description: >
 Omero, 2026-10-02: *"they need to be able to ask questions and not get 'I am not connected to a Housecall Pro yet'
 or some Housecall Pro block. Cookie jar should be baked in, and they should ask anything of Housecall Pro."*
 
-This computer holds no HCP password, cookie or key, and needs none. `hcp.py` sends each question with this desk's
+This computer holds no HCP password, cookie or key, and needs none. `python3 ~/.claude/bin/jf.py hcp` sends each question with this desk's
 Brain key; the server checks the key and reads HCP with the house's own session (the cookie jar: the same calls the
 HCP app's screens make) or the public API, and hands the answer back. It is **read only**, by construction on the
 server: nothing you send can change, text, book or delete anything in HCP.
 
 ## How to ask
 
-The script is `scripts/hcp.py` in this skill's base directory. Run it with `python3` (on Windows `python` or
-`py -3` if `python3` is not found). Below, `hcp.py` means that full path:
+Every command here goes through ONE fixed door, so the person's "Allow" is saved once and matches every time (never put a version number, a path, `cd`, or an env-var such as PYTHONIOENCODING in front of it). The command always begins exactly `python3 ~/.claude/bin/jf.py hcp` on a Mac, and `python ~/.claude/bin/jf.py hcp` on Windows; everything that changes (titles, files, ids) goes after that, as arguments.
 
 ```
-python3 <this skill's folder>/scripts/hcp.py <command>
+python3 ~/.claude/bin/jf.py hcp <command>
 ```
 
 | Question | Command |

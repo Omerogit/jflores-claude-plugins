@@ -103,7 +103,7 @@ def main(argv=None):
     ids = sorted({x.strip().lower() for x in a[1:] if x.strip()})
     bad = [x for x in ids if x not in KNOWN]
     if not ids or bad:
-        print("REFUSED: %s. Run parity.py ids for the list." % ("unknown id(s) " + " ".join(bad) if bad else "no ids"))
+        print("REFUSED: %s. Run python3 ~/.claude/bin/jf.py parity ids for the list." % ("unknown id(s) " + " ".join(bad) if bad else "no ids"))
         return 3
     line = report_line(ids, found)
     try:

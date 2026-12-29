@@ -86,7 +86,7 @@ def walk(agent):
                         ("person", "WHAT THE HOUSE LEARNED ABOUT WORKING WITH YOUR PERSON (PERSON-LESSON-INDEX, "
                                    "private)")):
         if L.get(side):
-            extra.append((title + " - one line per lesson; pull a whole lesson with steward.py read <id> when one "
+            extra.append((title + " - one line per lesson; pull a whole lesson with python3 ~/.claude/bin/jf.py steward read <id> when one "
                           "bears on the work in front of you, a few at most", L[side]["text"]))
     if fm.get("person_notes"):
         extra.append(("WHAT YOU KEEP ABOUT YOUR PERSON (person side, private - newest first)", fm["person_notes"]))
