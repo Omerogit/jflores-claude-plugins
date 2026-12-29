@@ -151,11 +151,26 @@ def bq_path():
     return os.path.join(RD, "browser-queue.jsonl")
 
 
+# 1.1.35 (pool-steward-1135-browser-net-selfinstall): the net also catches a job that names the PRODUCT, not a domain
+# ("In the AC Indeed account ... Indeed is open" had no host and went to a spawned session with no browser). Whole words,
+# any case. "Indeed" alone is also an ordinary English word, so it counts only when it is capitalised and not followed by
+# punctuation ("Indeed, that is fine" stays plain), or when a lower-case "indeed" is followed by a word that makes it the site.
+# An address ("name@gmail.com") is not the product: nothing word-like may sit just before the word.
+PRODUCT_WORDS = re.compile(
+    r"(?i)(?<![\w.@/-])(?:"
+    r"google\s+voice|facebook\s+marketplace|marketplace\s+inbox|capital\s*one|gmail(?!\.com)|ionos|webmail|dialpad\s+web"
+    r")(?![\w-])")
+INDEED_SITE = re.compile(
+    r"(?<![\w.@/-])(?:Indeed(?!\s*[,.;:!?\"')])"
+    r"|(?i:indeed)\s+(?i:account|jobs?|candidates?|applicants?|inbox|messages?|employer|resumes?|repl(?:y|ies)|postings?|tab|page|login|is\s+open))(?![\w-])")  # REGEX-OK: arm sits inside repl(...) and the group is closed by (?![\\w-])
+
+
 def browser_tagged(job):
-    """True for a job that needs a browser: tagged BROWSER JOB, or naming a page on a sign-in site."""
+    """True for a job that needs a browser: tagged BROWSER JOB, naming a page on a sign-in site, or naming its product."""
     if needs_browser(job):
         return True
-    return bool(BARE_HOST.search(job or ""))        # with or without https://, a sign-in site's own name or a subdomain of it
+    j = job or ""
+    return bool(BARE_HOST.search(j) or PRODUCT_WORDS.search(j) or INDEED_SITE.search(j))
 
 
 class bq_lock(object):
@@ -973,12 +988,41 @@ def spawn(*argv):
 
 
 # ---------------------------------------------------------------- the hook's half
+def vtuple(v):
+    return tuple(int(x) if x.isdigit() else 0 for x in re.split(r"[.\-]", v or "0"))
+
+
+def plugin_version(src_dir=HERE):
+    """The version of the plugin this runner.py ships in (.claude-plugin/plugin.json, one folder up); '' if unreadable."""
+    try:
+        with open(os.path.join(src_dir, "..", ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
+            return str(json.load(f).get("version") or "")
+    except (OSError, ValueError):
+        return ""
+
+
+def live_version():
+    """The version install() last recorded beside the live runner; '' when there is no record (1.1.34 and older)."""
+    try:
+        with open(os.path.join(RD, "runner.version")) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
 def install(src_dir=HERE):
     """Copy the runner beside its state (the plugin's own folder moves with every version) and, on Windows, register
     the every-minute task once. Returns what it did, for the log."""
-    if os.environ.get("STEWARD_RUNNER") == "off" or not TC.conf():
+    if os.environ.get("STEWARD_RUNNER") == "off":
         return "skipped"
+    # 1.1.35: copying the runner never needs the thread. A runner-spawned job runs with STEWARD_THREAD=off, so TC.conf() is
+    # None there, and 1.1.34 sat on the old runner.py until someone ran install() by hand. The copy is done whenever the
+    # plugin is newer than the live runner (or the live one has no version record); only the task below needs the thread.
     os.makedirs(RD, exist_ok=True)
+    pv = plugin_version(src_dir)
+    lv = live_version()
+    if pv and lv and vtuple(pv) < vtuple(lv):
+        return "kept: live runner %s is newer than plugin %s" % (lv, pv)
     copied = 0
     for n in ("runner.py", "thread_client.py"):
         a, b = os.path.join(src_dir, n), os.path.join(RD, n)
@@ -993,6 +1037,14 @@ def install(src_dir=HERE):
                 copied += 1
         except OSError as e:
             return "copy failed: %s" % type(e).__name__
+    if pv and lv != pv:
+        try:
+            with open(os.path.join(RD, "runner.version"), "w") as f:
+                f.write(pv)
+        except OSError:
+            pass
+    if not TC.conf():
+        return "copied %d; no task (no thread here)" % copied
     if os.name != "nt":
         return "copied %d; no task (not Windows)" % copied
     py = sys.executable
