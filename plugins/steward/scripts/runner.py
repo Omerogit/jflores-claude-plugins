@@ -162,14 +162,29 @@ PRODUCT_WORDS = re.compile(
     r")(?![\w-])")
 INDEED_SITE = re.compile(
     r"(?<![\w.@/-])(?:Indeed(?:['’]s(?=\s))?(?!\s*[,.;:!?\"'’)])"
+    r"|(?<=[A-Za-z]\s)Indeed(?:['’]s(?=[\s.,;:!?]|$))?"
     r"|(?i:indeed)\s+(?i:account|jobs?|candidates?|applicants?|inbox|messages?|employer|resumes?|repl(?:y|ies)|postings?|tab|page|login|is\s+open))(?![\w-])")  # REGEX-OK: arm sits inside repl(...) and the group is closed by (?![\\w-])
 
 
+# 1.1.37 (pool-steward-1137-browser-net): (1) "Check Indeed." - a capitalised Indeed right after a word is the site, whatever
+# punctuation follows it (a sentence that STARTS with "Indeed, ..." stays plain: nothing sits before it); (2) the words a job
+# is to send word for word ride in the EXACT TEXT block, and a product named INSIDE that block is the message, not the errand:
+# only the instruction part decides.
+def outside_exact(job):
+    """The job without its EXACT TEXT block (marker lines included). A block that opens and never closes is cut to the end:
+    everything after the open line is the words to send."""
+    t = (job or "").replace("\r\n", "\n")
+    t = re.sub(r"(?ms)^" + re.escape(EX_OPEN) + r"[ \t]*$.*?^" + re.escape(EX_CLOSE) + r"[ \t]*$", "", t)
+    m = re.search(r"(?m)^" + re.escape(EX_OPEN) + r"[ \t]*$", t)
+    return t[:m.start()] if m else t
+
+
 def browser_tagged(job):
-    """True for a job that needs a browser: tagged BROWSER JOB, naming a page on a sign-in site, or naming its product."""
-    if needs_browser(job):
+    """True for a job that needs a browser: tagged BROWSER JOB, naming a page on a sign-in site, or naming its product.
+    Only the instruction part decides: the EXACT TEXT block never does."""
+    j = outside_exact(job)
+    if needs_browser(j):
         return True
-    j = job or ""
     return bool(BARE_HOST.search(j) or PRODUCT_WORDS.search(j) or INDEED_SITE.search(j))
 
 
