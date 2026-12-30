@@ -505,6 +505,28 @@ def laptop_runner(ev):
             pass
 
 
+def live_jobs(ev):
+    """1.1.38 (pool-steward-browser-jobs-to-live-seat-1230): a job that needs the browser or the calendar is never spawned
+    blind; it waits in the runner's queue, and this, the person's own open session, takes it at its next turn (and at
+    every waking). A session open since before the plugin recorded it is recorded here, so the runner can tell the
+    room a session is up. Never in a runner job; never blocks; a failure is one line in the runner's log."""
+    if os.environ.get("STEWARD_RUNNER_JOB") or os.environ.get("STEWARD_RUNNER") == "off":
+        return ""
+    try:
+        import runner as R
+        sid = ev.get("session_id") or ""
+        if sid and not os.path.exists(os.path.join(R.PIDS, "session-%s.json" % "".join(
+                ch for ch in sid if ch.isalnum() or ch in "_-")[:40])):
+            R.register_session(sid)
+        return R.live_take()
+    except Exception as e:
+        try:
+            TC.log("live jobs hook failed: %s" % type(e).__name__)
+        except Exception:
+            pass
+        return ""
+
+
 def main():
     try:
         ev = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace") or "{}")
@@ -522,6 +544,10 @@ def main():
         TC.on_stop(ev, last_assistant_text(ev.get("transcript_path") or ""))
     elif name == "SessionStart" and os.environ.get("STEWARD_RUNNER") != "off":
         laptop_runner(ev)
+    if name in ("UserPromptSubmit", "SessionStart"):
+        jobs = live_jobs(ev)
+        if jobs:
+            sys.stdout.write(jobs)
     if not S.conf():
         return
     one_thread_to_the_office(name, ev)

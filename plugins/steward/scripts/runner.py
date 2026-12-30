@@ -188,6 +188,28 @@ def browser_tagged(job):
     return bool(BARE_HOST.search(j) or PRODUCT_WORDS.search(j) or INDEED_SITE.search(j))
 
 
+# 1.1.38 (pool-steward-browser-jobs-to-live-seat-1230): a spawned `claude -p` has no calendar connector either (Samuel's
+# calendar write was refused for permissions at 13:06 on 12-29), so a job that names the calendar goes where a browser job
+# goes. Only the instruction part decides, as for the browser: a "calendar" inside the EXACT TEXT block is the message.
+CALENDAR_WORDS = re.compile(r"(?i)(?<![\w.@/-])(?:calendar|calendars|calendar's)(?![\w-])")
+
+
+def calendar_tagged(job):
+    """True for a job that names the calendar (outside the EXACT TEXT block)."""
+    return bool(CALENDAR_WORDS.search(outside_exact(job)))
+
+
+def live_seat_job(job):
+    """'browser', 'calendar' or '': what a job needs that only the person's own open Claude Code session has.
+    Such a job is never started in a spawned session: it waits in the queue for that session (or the scheduled
+    browser task) to take it."""
+    if browser_tagged(job):
+        return "browser"
+    if calendar_tagged(job):
+        return "calendar"
+    return ""
+
+
 class bq_lock(object):
     """The queue file is read, changed and rewritten by the tick and by the scheduled task at the same time: one holder at a time."""
     def __enter__(self):
@@ -239,10 +261,30 @@ def bq_write(items):
     os.replace(tmp, bq_path())
 
 
-def queued_words():
+def live_session_up(table=None):
+    """True when a Claude Code session the person opened on this laptop is still running (recorded by the hook)."""
+    recs = [r for _p, r in records() if r.get("kind") == "session"]
+    if not recs:
+        return False
+    table = table if table is not None else procs()
+    return any(same(r, table) for r in recs)
+
+
+def queued_words(need="browser", up=None):
+    """What the room is told when a job is queued. Says plainly whether a session will take it or it is waiting."""
+    what = "%s job" % (need or "browser")
+    if up is None:
+        try:
+            up = live_session_up()
+        except Exception:
+            up = False
+    if up:
+        return ("%s, queued for the Claude Code session open on the laptop: it takes it at its next turn and the answer "
+                "comes back here" % what)
     t = load(os.path.join(RD, QUEUE_TASK_FILE), {}) or {}
-    return "browser job, queued for %s at %s" % (str(t.get("task") or "the next scheduled browser task")[:60],
-                                                 str(t.get("at") or "its next run")[:20])
+    task = (" or %s at %s" % (str(t.get("task"))[:60], str(t.get("at") or "its next run")[:20])) if t.get("task") else ""
+    return ("%s, queued for the next Claude Code session and WAITING: no Claude Code session is open on the laptop, so "
+            "nothing ran and nothing was opened. It runs when one opens%s" % (what, task))
 
 
 def bq_add(mid, ts, job):
@@ -251,7 +293,7 @@ def bq_add(mid, ts, job):
         items = bq_read()
         if any(i.get("mid") == mid for i in items):
             return False
-        items.append({"mid": mid, "ts": ts, "job": job, "queued": time.time()})
+        items.append({"mid": mid, "ts": ts, "job": job, "queued": time.time(), "need": live_seat_job(job) or "browser"})
         bq_write(items)
     return True
 
@@ -264,11 +306,46 @@ def bq_expire(c, now):
             if now - float(i.get("queued") or now) > QUEUE_MAX_AGE_S:
                 save(os.path.join(JOBS, "%s.done.json" % i["mid"]), {
                     "mid": i["mid"], "job_ts": i.get("ts"), "started": now, "cid": "runner-bqdone-%s" % i["mid"],
-                    "error": "no scheduled browser task took it within %d hours. Nothing was opened or sent." % (QUEUE_MAX_AGE_S // 3600)})
+                    "error": "no open Claude Code session or scheduled browser task took it within %d hours. Nothing was opened or sent." % (QUEUE_MAX_AGE_S // 3600)})
             else:
                 keep.append(i)
         if len(keep) != len(items):
             bq_write(keep)
+
+
+def done_command():
+    """How a session answers a queued job: this runner, by its full path, with the interpreter that runs it."""
+    return '"%s" "%s" browser-done' % (sys.executable or "python", os.path.join(HERE, "runner.py"))
+
+
+def live_take():
+    """1.1.38: what the hook puts in front of the person's open Claude Code session at its next turn: the queued jobs it
+    has not been shown yet, claimed the moment they are shown (never twice), with how to answer each. '' when none.
+    Never in a runner job (STEWARD_RUNNER_JOB) and never when the runner is off."""
+    if os.environ.get("STEWARD_RUNNER_JOB") or off():
+        return ""
+    with bq_lock():
+        items = bq_read()
+        fresh = [i for i in items if not i.get("claimed")]
+        for i in fresh:
+            i["claimed"] = time.time()
+            i["claimed_by"] = "session"
+        if fresh:
+            bq_write(items)
+    if not fresh:
+        return ""
+    out = ["[steward] LAPTOP JOBS FROM YOUR SEAT, %d waiting for this session (they need %s, which a spawned session does "
+           "not have). Do them in this turn, after you answer what the person just said, each under your standing rules "
+           "(read-only at once; a send only as the rules you already have allow; EXACT TEXT word for word):"
+           % (len(fresh), " and ".join(sorted(set("the browser" if (i.get("need") or "browser") == "browser" else "the calendar"
+                                                   for i in fresh))))]
+    for i in fresh:
+        out.append("---- JOB %s (from %s, needs the %s) ----" % (i["mid"], hhmm(i.get("ts")), i.get("need") or "browser"))
+        out.append(JOB_HEAD.sub("", i.get("job") or "", count=1).strip())
+    out.append("---- END. Right after you do EACH job, pipe your answer to: %s <job id>  (make --error the first word when "
+               "it did not run, and say why). The answer is posted to your seat's room. Never do a job twice. ----"
+               % done_command())
+    return "\n".join(out) + "\n"
 
 
 def browser_queue_cmd():
@@ -746,17 +823,18 @@ def _tick(c, now):
         if any(t > ln["ts"] for t in spoke) and not is_stop(text):
             log("job %s skipped: the person's own session spoke after it and had it in front of it" % ln["id"])
             continue
-        if not is_stop(text) and browser_tagged(text):
-            if bq_add(ln["id"], ln["ts"], text):                 # never a spawned session: the scheduled browser task takes it
-                tell(c, "runner-bq-%s" % ln["id"], "The job from %s: %s." % (hhmm(ln["ts"]), queued_words()))
-                log("job %s queued for the browser task" % ln["id"])
+        need = "" if is_stop(text) else live_seat_job(text)
+        if need:
+            if bq_add(ln["id"], ln["ts"], text):                 # never a spawned session: the open session (or the scheduled task) takes it
+                tell(c, "runner-bq-%s" % ln["id"], "The job from %s: %s." % (hhmm(ln["ts"]), queued_words(need)))
+                log("job %s queued for the open session (%s)" % (ln["id"], need))
             continue
         (stops if is_stop(text) else queue).append({"mid": ln["id"], "ts": ln["ts"], "job": text})
-    held_browser = [q for q in queue if browser_tagged(q.get("job"))]   # one that was waiting here before this version
+    held_browser = [q for q in queue if live_seat_job(q.get("job"))]   # one that was waiting here before this version
     for q in held_browser:
         queue.remove(q)
         if bq_add(q["mid"], q["ts"], q["job"]):
-            tell(c, "runner-bq-%s" % q["mid"], "The job from %s: %s." % (hhmm(q["ts"]), queued_words()))
+            tell(c, "runner-bq-%s" % q["mid"], "The job from %s: %s." % (hhmm(q["ts"]), queued_words(live_seat_job(q["job"]))))
     st["seen"] = seen[-500:]
     save(STATE, st)
     for s in stops:                              # a STOP never waits behind a job, and drops what was waiting
@@ -920,9 +998,10 @@ def run(mid):
         res["error"] = bad
         save(done, res)
         return
-    if browser_tagged(j.get("job")):             # a browser job that reached a spawned session anyway: answer at once, never try
+    need = live_seat_job(j.get("job"))
+    if need:                                     # a browser or calendar job that reached a spawned session anyway: answer at once, never try
         bq_add(mid, j.get("ts"), j.get("job"))
-        res.update(rc=0, secs=0, out=queued_words() + ". Nothing was opened.")
+        res.update(rc=0, secs=0, out=queued_words(need) + ". Nothing was opened.")
         save(done, res)
         return
     browser = False
@@ -1089,6 +1168,8 @@ def main(argv):
         print(stop_all())
     elif cmd == "browser-queue":
         browser_queue_cmd()
+    elif cmd == "live-take":
+        sys.stdout.write(live_take())
     elif cmd == "browser-done" and len(argv) > 2:
         raw = sys.stdin.read()
         failed = raw.lstrip().startswith("--error")
