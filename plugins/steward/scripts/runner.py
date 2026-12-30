@@ -161,7 +161,7 @@ PRODUCT_WORDS = re.compile(
     r"google\s+voice|facebook\s+marketplace|marketplace\s+inbox|capital\s*one|gmail(?!\.com)|ionos|webmail|dialpad\s+web"
     r")(?![\w-])")
 INDEED_SITE = re.compile(
-    r"(?<![\w.@/-])(?:Indeed(?!\s*[,.;:!?\"')])"
+    r"(?<![\w.@/-])(?:Indeed(?:['’]s(?=\s))?(?!\s*[,.;:!?\"'’)])"
     r"|(?i:indeed)\s+(?i:account|jobs?|candidates?|applicants?|inbox|messages?|employer|resumes?|repl(?:y|ies)|postings?|tab|page|login|is\s+open))(?![\w-])")  # REGEX-OK: arm sits inside repl(...) and the group is closed by (?![\\w-])
 
 
