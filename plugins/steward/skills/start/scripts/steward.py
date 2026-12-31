@@ -8,6 +8,8 @@ Omero sends (the same key the refocus plugin uses; connecting either plugin conn
     steward.py connect <link>        use the one-time link Omero sent
     steward.py files                  the files you sent your steward on Telegram (id, size, when)
     steward.py file <id> --out PATH   save one to this computer; size and sha256 are checked against the server's copy
+    steward.py upload PATH [--force]  hand one file (at most 5 MB) to your steward's server side; the server keeps it
+                                      only when its size and sha256 match, and never replaces one without --force
     steward.py thread-connect <link>  use the one-time claim link from your steward's own door (the laptop half of
                                       the one thread with their Telegram side; w-d722be54)
     steward.py start                 /steward:start: check, then begin or pick up where you left off
@@ -36,6 +38,7 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 VERSION = "1.0.0"
@@ -349,6 +352,69 @@ def cmd_file(a):
     os.replace(part, dest)
     out("FETCHED  %s -> %s" % (name, dest))
     out("  %d bytes  sha256 %s  VERIFIED against the server's copy" % (n, want_sha))
+
+
+UPLOAD_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")      # = the door's: a bare name, no path
+UPLOAD_MAX = 5 * 1024 * 1024                                         # = the door's cap
+
+
+def cmd_upload(a):
+    """1.1.42 (pool-steward-thread-upload-1230): the one laptop->server file path. browser-done cuts an answer at 5000
+    chars, so a file (the Recruiting Board export, 176 KB) had no way to the server. The door keeps it as up-<name>
+    only when the size and sha256 match; this prints UPLOADED only when the server's own answer matches this copy.
+    Exit 0 saved, 3 already there (nothing saved), 4 mismatch, 5 refused or unreachable, 2 a bad file here."""
+    path = os.path.abspath(a.path)
+    name = os.path.basename(path)
+    if not os.path.isfile(path) or os.path.islink(path):
+        out("NOT SENT  %s is not a plain file on this computer. Nothing was uploaded." % a.path)
+        sys.exit(2)
+    if not UPLOAD_NAME.match(name) or ".." in name:
+        out("NOT SENT  the file's name must be letters, digits, . _ - only (at most 80): rename %s first. Nothing was "
+            "uploaded." % name)
+        sys.exit(2)
+    size = os.path.getsize(path)
+    if size > UPLOAD_MAX:
+        out("NOT SENT  %s is %d bytes; the cap is %d. Nothing was uploaded." % (name, size, UPLOAD_MAX))
+        sys.exit(2)
+    with open(path, "rb") as f:
+        data = f.read()
+    sha = hashlib.sha256(data).hexdigest()
+    if len(data) != size:
+        out("NOT SENT  %s changed while it was read. Nothing was uploaded." % name)
+        sys.exit(2)
+    c = thread_conf()
+    q = {"name": name, "size": str(size), "sha256": sha}
+    if a.force:
+        q["force"] = "1"
+    req = urllib.request.Request(c["base"].rstrip("/") + "/upload?" + urllib.parse.urlencode(q), data=data,
+                                 method="POST", headers={"Authorization": "Bearer " + c["token"], "User-Agent": UA,
+                                                         "Content-Type": "application/octet-stream"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            st, b = r.status, json.loads(r.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            st, b = e.code, json.loads(e.read().decode("utf-8") or "{}")
+        except ValueError:
+            st, b = e.code, {}
+    except (OSError, ValueError) as e:
+        out("NOT SENT  the door could not be reached (%s). Nothing was uploaded." % type(e).__name__)
+        sys.exit(5)
+    if st == 401:
+        sys.exit("steward: the thread door does not accept this laptop's token (reconnect with a new link)")
+    if st == 409:
+        out("ALREADY THERE  %s" % (b.get("error") or "%s is already on the server; nothing was saved (--force replaces "
+                                                    "it)" % name))
+        sys.exit(3)
+    if st != 200:
+        out("REFUSED  %s. Nothing was saved." % (b.get("error") or "HTTP %d" % st))
+        sys.exit(4 if st == 400 and "mismatch" in str(b.get("error")) else 5)
+    if b.get("size") != size or b.get("sha256") != sha or not b.get("saved"):
+        out("VERIFY FAIL  the server answered %s bytes sha256 %s for %s (this copy: %d bytes sha256 %s)."
+            % (b.get("size"), str(b.get("sha256"))[:12], name, size, sha[:12]))
+        sys.exit(4)
+    out("UPLOADED  %s -> saved on the server as %s" % (name, b["saved"]))
+    out("  %d bytes  sha256 %s  VERIFIED by the server's own read" % (size, sha))
 
 
 # 1.1.31 r3 (Bez's holds H1/H2 on r1/r2): the three states are never blurred. NOT LINKED = not sent, nothing read.
@@ -720,6 +786,9 @@ def main():
     fl.add_argument("id")
     fl.add_argument("--out", required=True)
     fl.add_argument("--force", action="store_true")
+    ul = sub.add_parser("upload")
+    ul.add_argument("path")
+    ul.add_argument("--force", action="store_true")
     # brief/note's trailing "-" ("the text is on stdin", SKILL.md's own `steward.py brief <slot> --turns 7 -`)
     # is stripped here, before argparse ever sees it: a required positional (slot) plus an optional that takes
     # a value (--turns) ahead of a trailing nargs='?' positional is a known argparse ambiguity (reproduces on
@@ -738,7 +807,7 @@ def main():
          "welcome": cmd_welcome,
          "status": cmd_status, "brief": cmd_brief, "finish": cmd_finish, "draft": cmd_draft, "ratify": cmd_ratify,
          "pause": cmd_pause, "resume": cmd_resume, "wakeline": cmd_wakeline, "note": cmd_note, "move": cmd_move, "list": cmd_list,
-         "read": cmd_read, "files": cmd_files, "file": cmd_file, "ask": cmd_ask, "ask-read": cmd_answer, "board": cmd_board}[a.cmd](a)
+         "read": cmd_read, "files": cmd_files, "file": cmd_file, "upload": cmd_upload, "ask": cmd_ask, "ask-read": cmd_answer, "board": cmd_board}[a.cmd](a)
     except NoBrain as e:
         out("+----------------------------------------------------------------------------+")
         out("| NOT CONNECTED - this Claude Code is not connected to the company Brain yet. |")

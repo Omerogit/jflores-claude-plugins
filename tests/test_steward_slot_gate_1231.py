@@ -126,7 +126,9 @@ if have:
 
 pj = json.load(open(os.path.join(ROOT, "plugins", "steward", ".claude-plugin", "plugin.json")))["version"]
 tc = open(os.path.join(ROOT, "plugins", "steward", "scripts", "thread_client.py"), encoding="utf-8").read()
-check("MUST-FAIL steward is 1.1.41 and thread_client PLUGIN_VERSION says the same", pj == "1.1.41" and 'PLUGIN_VERSION = "1.1.41"' in tc, pj)
+# 1.1.42: at least 1.1.41, not exactly (a pin on one number goes red at every later release)
+check("MUST-FAIL steward is at least 1.1.41 and thread_client PLUGIN_VERSION says the same",
+      tuple(int(x) for x in pj.split(".")) >= (1, 1, 41) and ('PLUGIN_VERSION = "%s"' % pj) in tc, pj)
 
 print("\n%d failed" % len(fails) if fails else "\nALL PASS")
 sys.exit(1 if fails else 0)
