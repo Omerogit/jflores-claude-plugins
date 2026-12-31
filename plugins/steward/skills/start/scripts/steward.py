@@ -368,7 +368,7 @@ def cmd_upload(a):
     if not os.path.isfile(path) or os.path.islink(path):
         out("NOT SENT  %s is not a plain file on this computer. Nothing was uploaded." % a.path)
         sys.exit(2)
-    if not UPLOAD_NAME.match(name) or ".." in name:
+    if not UPLOAD_NAME.fullmatch(name) or ".." in name:       # fullmatch: "$" would let a trailing newline through
         out("NOT SENT  the file's name must be letters, digits, . _ - only (at most 80): rename %s first. Nothing was "
             "uploaded." % name)
         sys.exit(2)
