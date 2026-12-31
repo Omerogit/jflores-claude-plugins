@@ -193,6 +193,13 @@ BROWSER_HOSTS = ("indeed.com", "voice.google.com", "capitalone.com")
 BARE_HOST = re.compile(r"(?i)(?<![\w.@-])((?:[a-z0-9-]+\.)*(?:indeed\.com|voice\.google\.com|capitalone\.com))(?![\w-]|\.\w)")
 QUEUE_TASK_FILE = "browser-task.json"        # optional {"task": "indeed-ac-reply-watch", "at": "9:00"}: names the next task in the answer
 QUEUE_MAX_AGE_S = 36 * 3600                  # a queued job nobody ran in a day and a half is answered "did NOT run", never left silent
+# 1.1.45 (#help-omar 12-31, Samuel's read of job e7fd1564663d): three browser jobs were claimed by an open session at 17:16 on
+# 12-30, sat claimed for about 15 hours, and one came back at 08:14 with an EMPTY answer and rc 0, which read as done. A claim
+# held this long without an answer is released back to the queue and the room hears it once; the next taker is told to check
+# first whether it already ran (a send done twice is worse than a late one). An empty answer is refused (browser-done exit 5).
+CLAIM_MAX_S = 2 * 3600
+CHECK_FIRST = ("THIS JOB WAS TAKEN AT %s AND NEVER ANSWERED%s. Before you do anything, look at the page for whether it already "
+               "ran. If it did, answer browser-done with what you see and do NOT do it again; if it did not, do it once.")
 
 
 def bq_path():
@@ -347,18 +354,39 @@ def bq_add(mid, ts, job):
 
 
 def bq_expire(c, now):
+    released = []
     with bq_lock():
         items = bq_read()
         keep = []
         for i in items:
+            if i.get("claimed") and now - float(i["claimed"]) > CLAIM_MAX_S and now - float(i.get("queued") or now) <= QUEUE_MAX_AGE_S:
+                i["was_claimed"] = i.pop("claimed")
+                i.pop("claimed_by", None)
+                i["released"] = now
+                released.append(dict(i))
             if now - float(i.get("queued") or now) > QUEUE_MAX_AGE_S:
                 save(os.path.join(JOBS, "%s.done.json" % i["mid"]), {
                     "mid": i["mid"], "job_ts": i.get("ts"), "started": now, "cid": "runner-bqdone-%s" % i["mid"],
                     "error": "no open Claude Code session or scheduled browser task took it within %d hours. Nothing was opened or sent." % (QUEUE_MAX_AGE_S // 3600)})
             else:
                 keep.append(i)
-        if len(keep) != len(items):
+        if len(keep) != len(items) or released:
             bq_write(keep)
+    for i in released:
+        why = (", and the answer that came at %s was EMPTY" % hhmm(i["empty_at"])) if i.get("empty_at") else ""
+        tell(c, "runner-bq-released-%s-%d" % (i["mid"], int(float(i["was_claimed"]))),
+             "The laptop job from %s was taken at %s and not answered in %d hours%s. It is back in the queue: the next session or "
+             "scheduled browser task takes it and checks first whether it already ran." % (
+                 hhmm(i.get("ts")), hhmm(i["was_claimed"]), CLAIM_MAX_S // 3600, why))
+        log("bq released %s after %d s claimed" % (i["mid"], now - float(i["was_claimed"])))
+
+
+def check_first(i):
+    """The line put before a released job's text; '' for a job never taken."""
+    if not i.get("was_claimed"):
+        return ""
+    why = (", and the answer that came at %s was EMPTY" % hhmm(i["empty_at"])) if i.get("empty_at") else ""
+    return CHECK_FIRST % (hhmm(i["was_claimed"]), why)
 
 
 def done_command():
@@ -389,6 +417,8 @@ def live_take():
                                                    for i in fresh))))]
     for i in fresh:
         out.append("---- JOB %s (from %s, needs the %s) ----" % (i["mid"], hhmm(i.get("ts")), i.get("need") or "browser"))
+        if check_first(i):
+            out.append(check_first(i))
         out.append(JOB_HEAD.sub("", i.get("job") or "", count=1).strip())
         if indeed_note(i.get("job")):
             out.append(INDEED_TABS)
@@ -418,6 +448,8 @@ def browser_queue_cmd():
               "browser-done with what you found (start with --error if you cannot tell). ----" % (i["mid"], hhmm(i.get("ts"))))
     for i in fresh:
         print("---- JOB %s (from %s) ----" % (i["mid"], hhmm(i.get("ts"))))
+        if check_first(i):
+            print(check_first(i))
         print(JOB_HEAD.sub("", i.get("job") or "", count=1).strip())
         if indeed_note(i.get("job")):
             print(INDEED_TABS)
@@ -496,6 +528,16 @@ def browser_done_cmd(mid, answer, failed=False):
     if not c or not it:
         print("no such queued job")
         return 1
+    if not failed and not (answer or "").strip():
+        with bq_lock():
+            items = bq_read()
+            for i in items:
+                if i.get("mid") == mid:
+                    i["empty_at"] = time.time()
+            bq_write(items)
+        print("EMPTY: no answer was piped in, so job %s is NOT done and stays in the queue. Pipe what you did or found, or "
+              "start with --error and say why it did not run." % mid)
+        return 5
     res = {"mid": mid, "cid": "runner-bqdone-%s" % mid, "job_ts": it.get("ts"), "started": it.get("queued") or time.time(), "rc": 0,
            "secs": int(time.time() - float(it.get("queued") or time.time()))}
     exact, bad = parse_exact(it.get("job"))
@@ -1038,6 +1080,9 @@ def report(c, st):
             rc = d.get("rc")
             head = "The job from %s stopped with an error after %d s (%s):" % (
                 hhmm(d.get("job_ts")), d.get("secs") or 0, "no exit code was recorded" if rc is None else "exit %s" % rc)
+        elif not (d.get("out") or "").strip() and d.get("want") is None:
+            head = ("The job from %s came back EMPTY after %d s: no answer at all, so treat it as NOT done."
+                    % (hhmm(d.get("job_ts")), d.get("secs") or 0))
         else:
             head = "The job from %s, done in %d s:" % (hhmm(d.get("job_ts")), d.get("secs") or 0)
         body = (d.get("out") or "").strip()
@@ -1235,6 +1280,11 @@ def install(src_dir=HERE):
     # plugin is newer than the live runner (or the live one has no version record); only the task below needs the thread.
     os.makedirs(RD, exist_ok=True)
     pv = plugin_version(src_dir)
+    # 1.1.45 (Samuel, 12-31): the app's plugin cache can lag the marketplace clone (cache 1.1.42, clone 1.1.43). Copy from the
+    # newest steward plugin on this machine, not only the one this hook happened to load from.
+    nv, ns = newest_plugin()
+    if nv and vtuple(nv) > vtuple(pv):
+        src_dir, pv = ns, nv
     lv = live_version()
     if pv and lv and vtuple(pv) < vtuple(lv):
         return "kept: live runner %s is newer than plugin %s" % (lv, pv)
@@ -1294,7 +1344,7 @@ def newest_plugin(claude_dir=None):
             for k, rows in (json.load(f).get("plugins") or {}).items():
                 if k.split("@")[0] == "steward":
                     cands += [r.get("installPath") for r in rows or [] if isinstance(r, dict) and r.get("installPath")]
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, TypeError):    # 1.1.45 (Nathan's pin): a malformed file is skipped, never a CRASH
         pass
     for base in (os.path.join(pd, "cache"), os.path.join(pd, "marketplaces")):
         try:
