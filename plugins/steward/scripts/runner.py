@@ -127,6 +127,30 @@ BROWSER_RULES = (
     "there, do nothing else and begin your answer with the words STOPPED: no browser tools.")
 
 
+# 1.1.39 (pool-steward-1138-indeed-tab-flip, Samuel's finding 12-30 ~10:45): on Omar's laptop one connected Chrome serves BOTH
+# Indeed accounts through two profile windows, and the tab group moves between them by itself, so a run that trusted "the tab
+# I was in" read the other account, or lost the tab and reported the account gone. Every Indeed job (any place it is shown:
+# a spawned session's preamble, the live session's hook block, the scheduled task's queue) carries this, and it is the ONE
+# carve-out from "open ONLY this page" and "close any tab you opened": a new tab only to switch accounts, closed at the end.
+INDEED_TABS = (
+    "INDEED, TWO ACCOUNTS: one connected Chrome serves BOTH Indeed accounts (the myrepaircenter one and the gmail one) through "
+    "two profile windows, and the tab group moves between those windows by itself. Before you act, take a screenshot and read "
+    "the account name off the page; finish that account's work in that one tab. To reach the other account, use navigate with "
+    "newTab: true (a typed, unsent draft survives the flip). That is the ONLY exception to opening only the job's page: a new "
+    "tab is allowed ONLY to switch Indeed accounts, never for anything else, and you close it when the job ends.")
+INDEED_JOB = re.compile(r"(?i)(?:(?<![\w.@/-])indeed(?![\w-])|(?<![\w-])indeed\.com(?![\w-]))")   # the word, or the host (employers.indeed.com)
+
+
+def indeed_job(job):
+    """True when the job names Indeed outside its EXACT TEXT block (the words to send never decide)."""
+    return bool(INDEED_JOB.search(outside_exact(job)))
+
+
+def indeed_note(job):
+    """The two-account rule for an Indeed job, '' for any other."""
+    return INDEED_TABS if indeed_job(job) else ""
+
+
 NO_TOOLS_WORD = "STOPPED: no browser tools"
 
 
@@ -342,6 +366,8 @@ def live_take():
     for i in fresh:
         out.append("---- JOB %s (from %s, needs the %s) ----" % (i["mid"], hhmm(i.get("ts")), i.get("need") or "browser"))
         out.append(JOB_HEAD.sub("", i.get("job") or "", count=1).strip())
+        if indeed_note(i.get("job")):
+            out.append(INDEED_TABS)
     out.append("---- END. Right after you do EACH job, pipe your answer to: %s <job id>  (make --error the first word when "
                "it did not run, and say why). The answer is posted to your seat's room. Never do a job twice. ----"
                % done_command())
@@ -367,6 +393,8 @@ def browser_queue_cmd():
     for i in fresh:
         print("---- JOB %s (from %s) ----" % (i["mid"], hhmm(i.get("ts"))))
         print(JOB_HEAD.sub("", i.get("job") or "", count=1).strip())
+        if indeed_note(i.get("job")):
+            print(INDEED_TABS)
     if fresh:
         print("---- END. Do each job in your own browser. Then, for each, pipe your answer to: runner.py browser-done <mid> "
               "(add --error as the first word of the answer when it did not run). Answer EACH job right after you do it, never all at the end: "
@@ -982,6 +1010,8 @@ def preamble(c, job):
     p += (EXACT_RULES if parse_exact(job)[0] is not None else "")
     if needs_browser(job):
         p += BROWSER_RULES.format(page=browser_page(job)[0])
+        if indeed_job(job):
+            p += "\n" + INDEED_TABS
     return p
 
 
