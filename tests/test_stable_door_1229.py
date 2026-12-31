@@ -12,8 +12,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGINS = os.path.join(ROOT, "plugins")
 JF = os.path.join(PLUGINS, "refocus", "scripts", "jf.py")
 HELLO = os.path.join(PLUGINS, "refocus", "scripts", "hello.py")
-VERBS = ("share", "hcp", "refocus", "steward", "files", "parity")
-OK_PREFIX = re.compile(r"^python3? ~/\.claude/bin/jf\.py (share|hcp|refocus|steward|files|parity)\b")
+VERBS = ("share", "hcp", "refocus", "steward", "files", "parity", "candidates")
+OK_PREFIX = re.compile(r"^python3? ~/\.claude/bin/jf\.py (share|hcp|refocus|steward|files|parity|candidates)\b")
 fails = []
 
 

@@ -8,7 +8,7 @@ prefix, and then a per-send title, so no saved answer could ever match twice. Th
 
     python3 ~/.claude/bin/jf.py <verb> <arguments...>          (Mac;  on Windows: python ~/.claude/bin/jf.py ...)
 
-Verbs: share, hcp, refocus (refocus plugin) and steward, files, parity (steward plugin). The door finds the newest
+Verbs: share, hcp, refocus (refocus plugin) and steward, files, parity, candidates (steward plugin). The door finds the newest
 installed plugin version itself, forces UTF-8 both ways, and hands every argument through untouched.
 
     jf.py --install    copy this file to ~/.claude/bin/jf.py if that copy differs (the plugin's SessionStart does it)
@@ -26,6 +26,7 @@ VERBS = {
     "steward": ("steward", ("skills", "start", "scripts", "steward.py")),
     "files": ("steward", ("skills", "files", "scripts", "workfiles.py")),
     "parity": ("steward", ("skills", "parity", "scripts", "parity.py")),
+    "candidates": ("steward", ("skills", "candidate-log", "scripts", "candidate_log.py")),   # 1.1.40: the shared candidate log
 }
 
 

@@ -151,6 +151,30 @@ def indeed_note(job):
     return INDEED_TABS if indeed_job(job) else ""
 
 
+# 1.1.40 (pool-laptop-candidate-log-door, Omar's #help-omar 12-29/12-30): most first messages and offers go out from this laptop, and
+# the laptop had no way to write the shared candidate log, so each one was relayed by hand ("logged late by Monday", ten offers on
+# 12-30) and a slot could be offered twice. A recruiting job (any job naming a candidate, applicant, interview, phone screen or Indeed,
+# outside its EXACT TEXT block) carries this, in every place the Indeed rule is shown: a spawned session's preamble, the live
+# session's hook block, the scheduled task's queue. The log is the ONE shared file the server seat and Harper read before they offer.
+CANDIDATE_LOG = (
+    "CANDIDATE LOG: before you offer, book or move a candidate's time, read the day: python3 ~/.claude/bin/jf.py candidates slots --day "
+    "YYYY-MM-DD . In THIS SAME run, right after each first message you send, each time you offer, and each reply you see, write it: "
+    "python3 ~/.claude/bin/jf.py candidates log --candidate \"Name\" --kind sent|offered|booked|moved|reply_seen|declined|cancelled "
+    "[--slot \"YYYY-MM-DD HH:MM\"] [--summary \"one line, no phone, no email, no message text\"]. A clash or a resend answers exit 3 and "
+    "writes nothing: choose another time. If the log line fails, say in your answer that the offer was NOT logged. Never skip it quietly.")
+RECRUITING_JOB = re.compile(r"(?i)(?<![\w-])(?:candidates?|applicants?|interview(?:s|ing)?|phone[ -]screens?|indeed)(?![\w-])")   # REGEX-OK: the whole alternation sits between (?<![\w-]) and (?![\w-]), so 'ing'/'s' cannot start or end inside a longer word
+
+
+def recruiting_job(job):
+    """True when the job names a candidate, applicant, interview, phone screen or Indeed outside its EXACT TEXT block."""
+    return bool(RECRUITING_JOB.search(outside_exact(job)))
+
+
+def candidate_note(job):
+    """The candidate-log rule for a recruiting job, '' for any other."""
+    return CANDIDATE_LOG if recruiting_job(job) else ""
+
+
 NO_TOOLS_WORD = "STOPPED: no browser tools"
 
 
@@ -368,6 +392,8 @@ def live_take():
         out.append(JOB_HEAD.sub("", i.get("job") or "", count=1).strip())
         if indeed_note(i.get("job")):
             out.append(INDEED_TABS)
+        if candidate_note(i.get("job")):
+            out.append(CANDIDATE_LOG)
     out.append("---- END. Right after you do EACH job, pipe your answer to: %s <job id>  (make --error the first word when "
                "it did not run, and say why). The answer is posted to your seat's room. Never do a job twice. ----"
                % done_command())
@@ -395,6 +421,8 @@ def browser_queue_cmd():
         print(JOB_HEAD.sub("", i.get("job") or "", count=1).strip())
         if indeed_note(i.get("job")):
             print(INDEED_TABS)
+        if candidate_note(i.get("job")):
+            print(CANDIDATE_LOG)
     if fresh:
         print("---- END. Do each job in your own browser. Then, for each, pipe your answer to: runner.py browser-done <mid> "
               "(add --error as the first word of the answer when it did not run). Answer EACH job right after you do it, never all at the end: "
@@ -1012,6 +1040,8 @@ def preamble(c, job):
         p += BROWSER_RULES.format(page=browser_page(job)[0])
         if indeed_job(job):
             p += "\n" + INDEED_TABS
+    if recruiting_job(job):
+        p += "\n\n" + CANDIDATE_LOG
     return p
 
 
