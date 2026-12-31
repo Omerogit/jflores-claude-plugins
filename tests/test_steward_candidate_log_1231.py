@@ -173,7 +173,8 @@ else:
 sj = json.load(open(os.path.join(ST, ".claude-plugin", "plugin.json")))["version"]
 rj = json.load(open(os.path.join(ROOT, "plugins", "refocus", ".claude-plugin", "plugin.json")))["version"]
 tc = open(os.path.join(ST, "scripts", "thread_client.py"), encoding="utf-8").read()
-check("steward plugin.json is 1.1.40 and thread_client PLUGIN_VERSION says the same", sj == "1.1.40" and 'PLUGIN_VERSION = "1.1.40"' in tc, (sj,))
+check("steward plugin.json is 1.1.40 or later and thread_client PLUGIN_VERSION says the same",  # 1.1.41: no longer pinned to one release
+      tuple(int(x) for x in sj.split(".")) >= (1, 1, 40) and ('PLUGIN_VERSION = "%s"' % sj) in tc, (sj,))
 check("refocus plugin.json is 1.8.2 (the door file jf.py changed)", rj == "1.8.2", rj)
 check("the skill file exists and names the one fixed door", os.path.isfile(os.path.join(ST, "skills", "candidate-log", "SKILL.md"))
       and "jf.py candidates log" in open(os.path.join(ST, "skills", "candidate-log", "SKILL.md"), encoding="utf-8").read())

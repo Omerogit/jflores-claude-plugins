@@ -429,6 +429,67 @@ def browser_queue_cmd():
               "the answer is posted to the room it came from. ----")
 
 
+# 1.1.41 (pool-steward-reply-watch-triple-fire, #help-omar 12-31): indeed-ac-reply-watch is a laptop scheduled task on cron
+# "*/30 8-16 * * 1-5" (two slots an hour, jitter 190 s), and the laptop's scheduler fires late (20-26 min on 12-15). On 12-31
+# the 8:00 run went long, the 8:30 slot fired at 8:47 and the 9:00 slot at 9:04, one minute after 8:47 closed: three full
+# sweeps of both Indeed accounts and both mailboxes in Omar's Chrome inside an hour. The scheduler cannot be told "not right
+# after the last one", so the task asks here FIRST: GO, or SKIP while a run of it is still open or closed under GAP minutes
+# ago. A run that never closed counts as open for OPEN_MAX_S, then as abandoned. One holder at a time (the queue's lock).
+SLOT_GAP_MIN = 20
+SLOT_OPEN_MAX_S = 90 * 60
+SLOT_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
+SLOT_HOW = ("FIRST, before anything else in this run: python ~/.claude/steward/runner/runner.py slot-gate {task}\n"
+            "If it does not print GO on its first line, stop this run at once: open nothing, read nothing, post nothing.\n"
+            "LAST, after your closing line is posted: python ~/.claude/steward/runner/runner.py slot-close {task}")
+
+
+def slots_path():
+    return os.path.join(RD, "slots.json")
+
+
+def slot_gate(task, now=None, gap_min=SLOT_GAP_MIN):
+    """(exit code, line): 0 'GO ...' and the run is recorded open; 3 'SKIP ...' and nothing changes; 2 a refused name."""
+    now = time.time() if now is None else now
+    if not SLOT_NAME.match(task or ""):
+        return 2, "REFUSED: a task name is lower-case letters, digits and dashes. Nothing was recorded; do not run."
+    with bq_lock():
+        st = load(slots_path(), {})
+        r = st.get(task) or {}
+        opened, closed = float(r.get("opened") or 0), float(r.get("closed") or 0)
+        if opened and closed < opened and now - opened < SLOT_OPEN_MAX_S:
+            return 3, ("SKIP: %s is still running since %s; this slot is not run. Open nothing, post nothing."
+                       % (task, hhmm(opened)))
+        if closed and closed >= opened and now - closed < gap_min * 60:
+            return 3, ("SKIP: %s closed at %s, under %d minutes ago; this slot is not run. Open nothing, post nothing."
+                       % (task, hhmm(closed), gap_min))
+        st[task] = {"opened": now, "closed": 0, "skipped": int(r.get("skipped") or 0)}
+        save(slots_path(), st)
+    return 0, "GO: %s, run recorded open at %s. End it with: runner.py slot-close %s" % (task, hhmm(now), task)
+
+
+def slot_skip_count(task):
+    with bq_lock():
+        st = load(slots_path(), {})
+        r = st.setdefault(task, {})
+        r["skipped"] = int(r.get("skipped") or 0) + 1
+        save(slots_path(), st)
+
+
+def slot_close(task, now=None):
+    now = time.time() if now is None else now
+    if not SLOT_NAME.match(task or ""):
+        return 2, "REFUSED: a task name is lower-case letters, digits and dashes."
+    with bq_lock():
+        st = load(slots_path(), {})
+        r = st.get(task) or {}
+        if not r.get("opened") or float(r.get("closed") or 0) >= float(r["opened"]):
+            return 3, "NOTHING OPEN for %s; nothing changed." % task
+        r["closed"] = now
+        st[task] = r
+        save(slots_path(), st)
+    return 0, "CLOSED: %s at %s." % (task, hhmm(now))
+
+
 def browser_done_cmd(mid, answer, failed=False):
     c = TC.conf()
     it = next((i for i in bq_read() if i.get("mid") == mid), None)
@@ -1228,6 +1289,20 @@ def main(argv):
         print(stop_all())
     elif cmd == "browser-queue":
         browser_queue_cmd()
+    elif cmd == "slot-gate" and len(argv) > 2:
+        rc, line = slot_gate(argv[2], gap_min=int(argv[4]) if len(argv) > 4 and argv[3] == "--gap" and argv[4].isdigit() else SLOT_GAP_MIN)
+        if rc == 3:
+            slot_skip_count(argv[2])
+        log("slot-gate %s: %s" % (argv[2], line.split(":")[0]))
+        print(line)
+        sys.exit(rc)
+    elif cmd == "slot-close" and len(argv) > 2:
+        rc, line = slot_close(argv[2])
+        log("slot-close %s: %s" % (argv[2], line.split(":")[0]))
+        print(line)
+        sys.exit(rc)
+    elif cmd == "slot-how" and len(argv) > 2 and SLOT_NAME.match(argv[2]):
+        print(SLOT_HOW.format(task=argv[2]))
     elif cmd == "live-take":
         sys.stdout.write(live_take())
     elif cmd == "browser-done" and len(argv) > 2:
