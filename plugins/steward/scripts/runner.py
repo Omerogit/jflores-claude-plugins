@@ -1279,6 +1279,65 @@ def install(src_dir=HERE):
     return "copied %d; task made" % copied
 
 
+# 1.1.43 (pool-steward-reply-watch-triple-fire, #help-omar 12-31): Samuel found the live runner at 1.1.38 while the plugin
+# read 1.1.40, so the 1.1.39-1.1.41 fixes never reached a run. install() only runs from the SessionStart hook; a scheduled task
+# that calls ~/.claude/steward/runner/runner.py directly never passes through it. So the live copy checks itself before a slot
+# gate: if any installed steward plugin is newer, it copies that one in (install()) and re-runs the same command on the new
+# code. If it cannot, it answers STALE (exit 4) and the run does not start: an old runner never says GO.
+def newest_plugin(claude_dir=None):
+    """(version, scripts dir) of the newest steward plugin on this machine that carries scripts/runner.py; ('', '') if none."""
+    cd = claude_dir or os.path.dirname(TC.SD)
+    pd = os.path.join(cd, "plugins")
+    cands = []
+    try:
+        with open(os.path.join(pd, "installed_plugins.json"), encoding="utf-8") as f:
+            for k, rows in (json.load(f).get("plugins") or {}).items():
+                if k.split("@")[0] == "steward":
+                    cands += [r.get("installPath") for r in rows or [] if isinstance(r, dict) and r.get("installPath")]
+    except (OSError, ValueError, AttributeError):
+        pass
+    for base in (os.path.join(pd, "cache"), os.path.join(pd, "marketplaces")):
+        try:
+            for mk in os.listdir(base):
+                st = os.path.join(base, mk, "steward")
+                if os.path.isdir(st):
+                    cands += [os.path.join(st, v) for v in os.listdir(st)]
+                cands.append(os.path.join(base, mk, "plugins", "steward"))
+        except OSError:
+            pass
+    best = ("", "")
+    for c in cands:
+        sd = os.path.join(c, "scripts")
+        if os.path.isfile(os.path.join(sd, "runner.py")):
+            v = plugin_version(sd)
+            if v and vtuple(v) > vtuple(best[0]):
+                best = (v, sd)
+    return best
+
+
+def ensure_fresh(argv, claude_dir=None, here=None):
+    """None when this runner may answer; else (exit code, line). Only the live copy (beside its state) checks itself."""
+    here = here or HERE
+    if os.path.normcase(os.path.abspath(here)) != os.path.normcase(os.path.abspath(RD)):
+        return None
+    pv, src = newest_plugin(claude_dir)
+    lv = live_version()
+    if not pv or (lv and vtuple(pv) <= vtuple(lv)):
+        return None
+    if os.environ.get("STEWARD_RUNNER_REFRESHED") == "1":
+        return 4, ("STALE: the live runner is %s and plugin %s is installed, and refreshing did not take. Do not run; "
+                   "tell the house." % (lv or "unrecorded", pv))
+    did = install(src)
+    log("refresh %s -> %s: %s" % (lv or "-", pv, did))
+    if not did.startswith("copied") or vtuple(live_version()) < vtuple(pv):
+        return 4, ("STALE: the live runner is %s, plugin %s is installed, and the copy failed (%s). Do not run; "
+                   "tell the house." % (lv or "unrecorded", pv, did))
+    os.environ["STEWARD_RUNNER_REFRESHED"] = "1"
+    sys.stdout.flush()
+    r = subprocess.run([sys.executable, os.path.join(RD, "runner.py")] + list(argv[1:]))
+    return r.returncode, None
+
+
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
     if cmd == "tick":
@@ -1290,6 +1349,12 @@ def main(argv):
     elif cmd == "browser-queue":
         browser_queue_cmd()
     elif cmd == "slot-gate" and len(argv) > 2:
+        fr = ensure_fresh(argv)
+        if fr is not None:
+            if fr[1]:
+                log("slot-gate %s: STALE" % argv[2])
+                print(fr[1])
+            sys.exit(fr[0])
         rc, line = slot_gate(argv[2], gap_min=int(argv[4]) if len(argv) > 4 and argv[3] == "--gap" and argv[4].isdigit() else SLOT_GAP_MIN)
         if rc == 3:
             slot_skip_count(argv[2])
@@ -1309,6 +1374,12 @@ def main(argv):
         raw = sys.stdin.read()
         failed = raw.lstrip().startswith("--error")
         sys.exit(browser_done_cmd(argv[2], raw.lstrip()[len("--error"):] if failed else raw, failed))
+    else:
+        # 1.1.43: a verb this runner does not know, or one missing its argument, used to fall through and exit 0 having
+        # printed nothing (Samuel's slot-gate on the 1.1.38 runner, 12-31). Anything reading the exit code took that as a pass.
+        print("UNKNOWN: runner %s does not do %r with these arguments. Nothing was done; do not run."
+              % (live_version() or plugin_version() or "?", " ".join(argv[1:3])))
+        sys.exit(2)
 
 
 if __name__ == "__main__":
@@ -1316,3 +1387,6 @@ if __name__ == "__main__":
         main(sys.argv)
     except Exception as e:
         log("crash %s: %s" % (type(e).__name__, str(e)[:200]))
+        # 1.1.43: a crash used to end silent with exit 0. Say so, and never let it read as a pass.
+        print("CRASH: %s. Nothing can be trusted from this run; do not run." % type(e).__name__)
+        sys.exit(1)
